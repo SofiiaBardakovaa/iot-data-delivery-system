@@ -1,0 +1,69 @@
+erDiagram
+    DEVICES ||--o{ TELEMETRY_MESSAGES : "generates"
+    DEVICES ||--o{ CONNECTION_EVENTS : "emits"
+    DEVICES ||--o{ SYNCHRONIZATION_SESSIONS : "participates in"
+    SYNCHRONIZATION_SESSIONS ||--o{ TELEMETRY_MESSAGES : "delivers (optional)"
+    TELEMETRY_MESSAGES ||--o{ DELIVERY_ATTEMPTS : "has"
+
+    DEVICES {
+        uuid id PK
+        varchar(64) device_uid UK
+        varchar(120) name
+        text description
+        varchar(50) device_type
+        varchar(20) status
+        boolean is_deleted
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz last_seen_at
+    }
+
+    SYNCHRONIZATION_SESSIONS {
+        uuid id PK
+        uuid device_id FK
+        varchar(120) client_identifier
+        timestamptz started_at
+        timestamptz completed_at
+        varchar(20) status
+        integer messages_received
+        integer messages_synchronized
+        integer messages_duplicated
+        text error_description
+        timestamptz created_at
+    }
+
+    TELEMETRY_MESSAGES {
+        uuid id PK
+        varchar(128) message_uid UK
+        uuid device_id FK
+        uuid sync_session_id FK
+        double temperature
+        double light_level
+        varchar(16) priority
+        varchar(20) delivery_status
+        varchar(20) source
+        timestamptz collected_at
+        timestamptz received_at
+        timestamptz acknowledged_at
+        timestamptz created_at
+    }
+
+    DELIVERY_ATTEMPTS {
+        uuid id PK
+        uuid message_id FK
+        integer attempt_number
+        timestamptz attempted_at
+        varchar(20) result
+        text error_description
+        double retry_delay_seconds
+    }
+
+    CONNECTION_EVENTS {
+        uuid id PK
+        uuid device_id FK
+        varchar(32) event_type
+        timestamptz occurred_at
+        text description
+        jsonb metadata
+        timestamptz created_at
+    }

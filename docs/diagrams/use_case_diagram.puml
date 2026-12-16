@@ -1,0 +1,60 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+
+actor "ESP32 IoT Device" as ESP32
+actor "Android Mobile Application" as Android
+actor "Web Dashboard User" as DashboardUser
+actor "Administrator" as Admin
+
+rectangle "IoT Data Delivery Control System (Server API)" {
+  usecase "Register device" as UC_Register
+  usecase "Manage / deactivate device" as UC_ManageDev
+  usecase "Submit telemetry message" as UC_SubmitSingle
+  usecase "Submit batch of telemetry messages" as UC_SubmitBatch
+  usecase "Validate and store telemetry" as UC_ValidateStore
+  usecase "Detect duplicate messages" as UC_Dedup
+  usecase "Acknowledge received message" as UC_Ack
+  usecase "Track delivery status" as UC_TrackStatus
+  usecase "Record connection events" as UC_RecordEvents
+  usecase "Synchronize buffered messages" as UC_Sync
+  usecase "View device information" as UC_ViewDevices
+  usecase "View telemetry history" as UC_ViewHistory
+  usecase "Monitor message queues" as UC_MonitorQueues
+  usecase "View delivery statistics" as UC_ViewStats
+  usecase "Analyze logs using LLM\n(optional extension)" as UC_LLM
+}
+
+ESP32 --> UC_Register
+ESP32 --> UC_SubmitSingle
+ESP32 --> UC_SubmitBatch
+ESP32 --> UC_Ack
+ESP32 --> UC_RecordEvents
+
+Android --> UC_Sync
+Android --> UC_SubmitBatch
+Android --> UC_Ack
+Android --> UC_RecordEvents
+
+DashboardUser --> UC_ViewDevices
+DashboardUser --> UC_ViewHistory
+DashboardUser --> UC_MonitorQueues
+DashboardUser --> UC_ViewStats
+DashboardUser --> UC_TrackStatus
+
+Admin --> UC_Register
+Admin --> UC_ManageDev
+Admin --> UC_ViewDevices
+Admin --> UC_ViewStats
+
+UC_SubmitSingle ..> UC_ValidateStore : <<include>>
+UC_SubmitSingle ..> UC_Dedup : <<include>>
+UC_SubmitBatch ..> UC_ValidateStore : <<include>>
+UC_SubmitBatch ..> UC_Dedup : <<include>>
+UC_Sync ..> UC_SubmitBatch : <<include>>
+UC_Sync ..> UC_RecordEvents : <<include>>
+
+UC_LLM ..> UC_ViewStats : <<extend>>
+UC_LLM ..> UC_MonitorQueues : <<extend>>
+@enduml

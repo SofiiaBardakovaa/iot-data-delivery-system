@@ -1,0 +1,115 @@
+@startuml
+!define TABLE(name) entity name << (T,#E8F1FA) >>
+!define PK(x) <b>PK</b> x
+!define FK(x) <i>FK</i> x
+!define UK(x) <u>UK</u> x
+
+hide methods
+skinparam linetype ortho
+skinparam roundcorner 6
+
+TABLE(devices) {
+  PK(id) : UUID NOT NULL
+  UK(device_uid) : VARCHAR(64) NOT NULL
+  name : VARCHAR(120) NOT NULL
+  description : TEXT NULL
+  device_type : VARCHAR(50) NOT NULL
+  status : VARCHAR(20) NOT NULL
+  is_deleted : BOOLEAN NOT NULL
+  created_at : TIMESTAMPTZ NOT NULL
+  updated_at : TIMESTAMPTZ NOT NULL
+  last_seen_at : TIMESTAMPTZ NULL
+  --
+  CK: ck_devices_status
+  IDX: ix_devices_device_uid (UNIQUE)
+  IDX: ix_devices_status
+}
+
+TABLE(synchronization_sessions) {
+  PK(id) : UUID NOT NULL
+  FK(device_id) : UUID NOT NULL [RESTRICT]
+  client_identifier : VARCHAR(120) NULL
+  started_at : TIMESTAMPTZ NOT NULL
+  completed_at : TIMESTAMPTZ NULL
+  status : VARCHAR(20) NOT NULL
+  messages_received : INTEGER NOT NULL
+  messages_synchronized : INTEGER NOT NULL
+  messages_duplicated : INTEGER NOT NULL
+  error_description : TEXT NULL
+  created_at : TIMESTAMPTZ NOT NULL
+  --
+  CK: ck_sync_sessions_status
+  CK: ck_sync_sessions_counts_non_negative
+  IDX: ix_synchronization_sessions_device_id
+  IDX: ix_synchronization_sessions_status
+}
+
+TABLE(telemetry_messages) {
+  PK(id) : UUID NOT NULL
+  UK(message_uid) : VARCHAR(128) NOT NULL
+  FK(device_id) : UUID NOT NULL [RESTRICT]
+  FK(sync_session_id) : UUID NULL [SET NULL]
+  temperature : DOUBLE PRECISION NOT NULL
+  light_level : DOUBLE PRECISION NOT NULL
+  priority : VARCHAR(16) NOT NULL
+  delivery_status : VARCHAR(20) NOT NULL
+  source : VARCHAR(20) NOT NULL
+  collected_at : TIMESTAMPTZ NOT NULL
+  received_at : TIMESTAMPTZ NOT NULL
+  acknowledged_at : TIMESTAMPTZ NULL
+  created_at : TIMESTAMPTZ NOT NULL
+  --
+  CK: ck_telemetry_temperature_range (-50..125)
+  CK: ck_telemetry_light_level_range (0..100000)
+  CK: ck_telemetry_priority
+  CK: ck_telemetry_delivery_status
+  CK: ck_telemetry_source
+  IDX: ix_telemetry_messages_message_uid (UNIQUE)
+  IDX: ix_telemetry_messages_device_id
+  IDX: ix_telemetry_messages_sync_session_id
+  IDX: ix_telemetry_messages_priority
+  IDX: ix_telemetry_messages_delivery_status
+  IDX: ix_telemetry_messages_collected_at
+  IDX: ix_telemetry_messages_received_at
+  IDX: ix_telemetry_device_collected (device_id, collected_at)
+  IDX: ix_telemetry_status_priority (delivery_status, priority)
+}
+
+TABLE(delivery_attempts) {
+  PK(id) : UUID NOT NULL
+  FK(message_id) : UUID NOT NULL [RESTRICT]
+  attempt_number : INTEGER NOT NULL
+  attempted_at : TIMESTAMPTZ NOT NULL
+  result : VARCHAR(20) NOT NULL
+  error_description : TEXT NULL
+  retry_delay_seconds : DOUBLE PRECISION NULL
+  --
+  UQ: uq_delivery_attempt_message_number (message_id, attempt_number)
+  CK: ck_delivery_attempt_number_positive
+  CK: ck_delivery_attempt_result
+  CK: ck_delivery_attempt_retry_delay_non_negative
+  IDX: ix_delivery_attempts_message_id
+}
+
+TABLE(connection_events) {
+  PK(id) : UUID NOT NULL
+  FK(device_id) : UUID NOT NULL [RESTRICT]
+  event_type : VARCHAR(32) NOT NULL
+  occurred_at : TIMESTAMPTZ NOT NULL
+  description : TEXT NULL
+  metadata : JSONB NULL
+  created_at : TIMESTAMPTZ NOT NULL
+  --
+  CK: ck_connection_event_type
+  IDX: ix_connection_events_device_id
+  IDX: ix_connection_events_event_type
+  IDX: ix_connection_events_occurred_at
+  IDX: ix_connection_events_device_occurred (device_id, occurred_at)
+}
+
+devices ||--o{ telemetry_messages : "id -> device_id"
+devices ||--o{ connection_events : "id -> device_id"
+devices ||--o{ synchronization_sessions : "id -> device_id"
+synchronization_sessions |o--o{ telemetry_messages : "id -> sync_session_id"
+telemetry_messages ||--o{ delivery_attempts : "id -> message_id"
+@enduml
