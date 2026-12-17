@@ -1,3 +1,4 @@
+
 """Pydantic schemas for Android-mediated BLE synchronization sessions."""
 
 from datetime import datetime
@@ -11,7 +12,10 @@ from app.core.enums import SyncSessionStatus
 class SyncSessionCreate(BaseModel):
     """Payload to start an Android BLE synchronization session."""
 
-    device_id: UUID | None = Field(default=None, description="Target ESP32 device UUID.")
+    device_id: UUID | None = Field(
+        default=None,
+        description="Target ESP32 device UUID.",
+    )
     device_uid: str | None = Field(
         default=None,
         min_length=2,
@@ -29,20 +33,25 @@ class SyncSessionCreate(BaseModel):
     @model_validator(mode="after")
     def ensure_device_identifier(self) -> "SyncSessionCreate":
         if self.device_id is None and not self.device_uid:
-            raise ValueError("Either 'device_id' or 'device_uid' must be provided.")
+            raise ValueError(
+                "Either 'device_id' or 'device_uid' must be provided."
+            )
         return self
 
 
 class SyncSessionCompleteRequest(BaseModel):
     """Payload to finalize an Android synchronization session."""
 
+    model_config = ConfigDict(extra="forbid")
+
     status: SyncSessionStatus = Field(
         default=SyncSessionStatus.COMPLETED,
         description="Final session outcome (completed, partial, or failed).",
     )
-    messages_received: int | None = Field(default=None, ge=0)
-    messages_synchronized: int | None = Field(default=None, ge=0)
-    error_description: str | None = Field(default=None, max_length=1000)
+    error_description: str | None = Field(
+        default=None,
+        max_length=1000,
+    )
 
 
 class SyncSessionRead(BaseModel):

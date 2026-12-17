@@ -40,6 +40,28 @@ class Settings(BaseSettings):
         ge=1.0,
     )
 
+    jwt_secret_key: str = Field(
+        default="dev-only-insecure-secret-key-change-in-prod-32bytes",
+        alias="JWT_SECRET_KEY",
+        min_length=16,
+    )
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_access_token_expire_minutes: int = Field(
+        default=60,
+        alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES",
+        ge=5,
+        le=1440,
+    )
+    strict_auth_mode: bool = Field(default=False, alias="STRICT_AUTH_MODE")
+
+    llm_provider_url: str | None = Field(default=None, alias="LLM_PROVIDER_URL")
+    # OpenAI-compatible Chat Completions endpoint. Supports hosted providers and local Ollama.
+    llm_model_name: str | None = Field(default=None, alias="LLM_MODEL_NAME")
+    llm_api_key: str | None = Field(default=None, alias="LLM_API_KEY")
+    llm_timeout_seconds: float = Field(default=45.0, alias="LLM_TIMEOUT_SECONDS", ge=1.0, le=180.0)
+    llm_max_events: int = Field(default=150, alias="LLM_MAX_EVENTS", ge=10, le=1000)
+    llm_max_attempts: int = Field(default=200, alias="LLM_MAX_ATTEMPTS", ge=10, le=2000)
+
 
 @lru_cache
 def get_settings() -> Settings:

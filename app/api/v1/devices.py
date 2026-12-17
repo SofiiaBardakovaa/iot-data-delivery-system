@@ -1,10 +1,11 @@
+
 """REST API routes for IoT device management, telemetry history, and connection events."""
 
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -14,7 +15,10 @@ from app.core.enums import (
     DeviceStatus,
     MessagePriority,
     TelemetrySource,
+    UserRole,
 )
+from app.core.security import require_roles
+from app.models.user import User
 from app.schemas.common import ErrorResponse, PaginatedResponse
 from app.schemas.device import (
     DeviceCreate,
@@ -30,11 +34,45 @@ from app.services.telemetry_service import TelemetryService
 
 router = APIRouter(prefix="/devices", tags=["Devices"])
 
+
 COMMON_ERRORS = {
     404: {"model": ErrorResponse, "description": "Device not found"},
     422: {"model": ErrorResponse, "description": "Validation error"},
     500: {"model": ErrorResponse, "description": "Internal server error"},
 }
+
+
+# Role-based access dependencies
+
+device_read_access = require_roles(
+    UserRole.ADMIN,
+    UserRole.OPERATOR,
+    UserRole.VIEWER,
+)
+
+device_admin_access = require_roles(
+    UserRole.ADMIN,
+)
+
+device_event_write_access = require_roles(
+    UserRole.ADMIN,
+    UserRole.OPERATOR,
+    UserRole.DEVICE,
+)
+
+
+def _ensure_device_ownership(user: User, device_id: UUID) -> None:
+    """
+    Ensure that a DEVICE account can access only its assigned device.
+
+    ADMIN and OPERATOR accounts are not restricted by this check.
+    """
+    if user.role == UserRole.DEVICE.value:
+        if user.device_id is None or str(user.device_id) != str(device_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="A device account can access only its own device.",
+            )
 
 
 @router.get(
@@ -48,13 +86,19 @@ def list_devices(
     include_deleted: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    sort_by: Literal["created_at", "name", "device_uid", "last_seen_at", "status"] = Query(
-        default="created_at"
-    ),
+    sort_by: Literal[
+        "created_at",
+        "name",
+        "device_uid",
+        "last_seen_at",
+        "status",
+    ] = Query(default="created_at"),
     sort_order: Literal["asc", "desc"] = Query(default="desc"),
     db: Session = Depends(get_db),
+    user: User = Depends(device_read_access),
 ) -> PaginatedResponse[DeviceRead]:
     """Return a paginated, filterable list of registered ESP32 devices."""
+
     items, total = DeviceService.list_devices(
         db,
         status=status_filter,
@@ -64,6 +108,7 @@ def list_devices(
         sort_by=sort_by,
         sort_order=sort_order,
     )
+
     return PaginatedResponse(
         items=[DeviceRead.model_validate(d) for d in items],
         total=total,
@@ -77,13 +122,18 @@ def list_devices(
     response_model=DeviceRead,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new ESP32 IoT device",
-    responses={409: {"model": ErrorResponse, "description": "Duplicate device_uid"}, **COMMON_ERRORS},
+    responses={
+        409: {"model": ErrorResponse, "description": "Duplicate device_uid"},
+        **COMMON_ERRORS,
+    },
 )
 def register_device(
     payload: DeviceCreate,
     db: Session = Depends(get_db),
+    user: User = Depends(device_admin_access),
 ) -> DeviceRead:
-    """Register a new ESP32 IoT telemetry node using its unique hardware/QR identifier."""
+    """Register a new ESP32 IoT telemetry node."""
+
     device = DeviceService.register_device(db, payload)
     return DeviceRead.model_validate(device)
 
@@ -97,8 +147,10 @@ def register_device(
 def get_device(
     device_id: UUID,
     db: Session = Depends(get_db),
+    user: User = Depends(device_read_access),
 ) -> DeviceRead:
     """Retrieve metadata and current status for a single registered device."""
+
     device = DeviceService.get_device(db, device_id)
     return DeviceRead.model_validate(device)
 
@@ -113,8 +165,10 @@ def update_device(
     device_id: UUID,
     payload: DeviceUpdate,
     db: Session = Depends(get_db),
+    user: User = Depends(device_admin_access),
 ) -> DeviceRead:
-    """Update mutable properties (name, description, device_type, status) of a device."""
+    """Update mutable properties of a device."""
+
     device = DeviceService.update_device(db, device_id, payload)
     return DeviceRead.model_validate(device)
 
@@ -128,8 +182,10 @@ def update_device(
 def deactivate_device(
     device_id: UUID,
     db: Session = Depends(get_db),
+    user: User = Depends(device_admin_access),
 ) -> None:
-    """Soft-deactivate a device while preserving telemetry and delivery audit history."""
+    """Soft-deactivate a device while preserving telemetry and audit history."""
+
     DeviceService.deactivate_device(db, device_id)
 
 
@@ -161,8 +217,10 @@ def list_device_telemetry(
     ] = Query(default="collected_at"),
     sort_order: Literal["asc", "desc"] = Query(default="desc"),
     db: Session = Depends(get_db),
+    user: User = Depends(device_read_access),
 ) -> PaginatedResponse[TelemetryRead]:
-    """List telemetry history for a specific device with status, priority, and time-range filters."""
+    """List telemetry history for a specific device."""
+
     items, total = TelemetryService.list_messages(
         db,
         device_id=device_id,
@@ -178,6 +236,7 @@ def list_device_telemetry(
         sort_by=sort_by,
         sort_order=sort_order,
     )
+
     return PaginatedResponse(
         items=[TelemetryRead.model_validate(m) for m in items],
         total=total,
@@ -195,8 +254,10 @@ def list_device_telemetry(
 def get_device_delivery_status(
     device_id: UUID,
     db: Session = Depends(get_db),
+    user: User = Depends(device_read_access),
 ) -> DeviceDeliveryStatusSummary:
-    """Return message counts by delivery status, attempt counts, and average delay for a device."""
+    """Return delivery statistics for a device."""
+
     return DeviceService.get_delivery_status(db, device_id)
 
 
@@ -211,8 +272,12 @@ def create_device_event(
     device_id: UUID,
     payload: ConnectionEventCreate,
     db: Session = Depends(get_db),
+    user: User = Depends(device_event_write_access),
 ) -> ConnectionEventRead:
-    """Record a Wi-Fi disconnection, reconnection, retry, or BLE synchronization event."""
+    """Record a connection or synchronization event."""
+
+    _ensure_device_ownership(user, device_id)
+
     event = EventService.record_event(db, device_id, payload)
     return ConnectionEventRead.model_validate(event)
 
@@ -231,8 +296,10 @@ def list_device_events(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
+    user: User = Depends(device_read_access),
 ) -> PaginatedResponse[ConnectionEventRead]:
-    """Retrieve paginated connectivity and synchronization events for a device."""
+    """Retrieve paginated connectivity and synchronization events."""
+
     items, total = EventService.list_device_events(
         db,
         device_id,
@@ -242,6 +309,7 @@ def list_device_events(
         limit=limit,
         offset=offset,
     )
+
     return PaginatedResponse(
         items=[ConnectionEventRead.model_validate(e) for e in items],
         total=total,

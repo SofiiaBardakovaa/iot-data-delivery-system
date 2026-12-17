@@ -23,6 +23,25 @@ class ConnectionEventRepository:
         return event
 
     @staticmethod
+    def get_latest_for_device(db: Session, device_id: UUID) -> ConnectionEvent | None:
+        return db.scalar(
+            select(ConnectionEvent)
+            .where(ConnectionEvent.device_id == device_id)
+            .order_by(desc(ConnectionEvent.occurred_at), desc(ConnectionEvent.created_at))
+            .limit(1)
+        )
+
+    @staticmethod
+    def list_recent(db: Session, *, limit: int = 10) -> list[ConnectionEvent]:
+        return list(
+            db.scalars(
+                select(ConnectionEvent)
+                .order_by(desc(ConnectionEvent.occurred_at), desc(ConnectionEvent.created_at))
+                .limit(limit)
+            ).all()
+        )
+
+    @staticmethod
     def list_by_device(
         db: Session,
         device_id: UUID,

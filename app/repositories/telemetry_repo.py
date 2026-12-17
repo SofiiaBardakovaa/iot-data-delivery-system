@@ -22,8 +22,11 @@ class TelemetryRepository:
 
     @staticmethod
     def get_by_uid(db: Session, message_uid: str) -> TelemetryMessage | None:
+        """Find a message by its globally unique external identifier."""
         return db.scalar(
-            select(TelemetryMessage).where(TelemetryMessage.message_uid == message_uid)
+            select(TelemetryMessage).where(
+                TelemetryMessage.message_uid == message_uid
+            )
         )
 
     @staticmethod

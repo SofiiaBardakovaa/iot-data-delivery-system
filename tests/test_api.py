@@ -1,12 +1,50 @@
+
 """API endpoint tests covering devices, telemetry, sync, events, dashboard, and validation."""
 
 from datetime import datetime, timedelta, timezone
 import uuid
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.core.enums import UserRole, UserStatus
+from app.core.security import create_access_token
+from app.models.user import User
 
 
-def _register_device(client: TestClient, uid: str = "ESP32-API-01", name: str = "API Node") -> dict:
+def _create_admin(
+    db_session: Session,
+    username: str = "test_admin",
+) -> User:
+    user = User(
+        username=username,
+        email=f"{username}@example.test",
+        full_name=username.title(),
+        hashed_password="test-hash-not-used-for-bearer-tests",
+        role=UserRole.ADMIN.value,
+        status=UserStatus.ACTIVE.value,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    return user
+
+
+def _auth_header(user: User) -> dict[str, str]:
+    token, _ = create_access_token(
+        user_id=user.id,
+        username=user.username,
+        role=user.role,
+        expires_delta=timedelta(minutes=10),
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _register_device(
+    client: TestClient,
+    uid: str = "ESP32-API-01",
+    name: str = "API Node",
+) -> dict:
     resp = client.post(
         "/api/v1/devices",
         json={
@@ -22,51 +60,62 @@ def _register_device(client: TestClient, uid: str = "ESP32-API-01", name: str = 
 
 
 def test_device_crud_and_soft_deactivation(client: TestClient) -> None:
-    created = _register_device(client, uid="ESP32-CRUD-01", name="Greenhouse 1")
+    created = _register_device(
+        client,
+        uid="ESP32-CRUD-01",
+        name="Greenhouse 1",
+    )
     device_id = created["id"]
 
-    # Duplicate device_uid returns 409
     dup = client.post(
         "/api/v1/devices",
-        json={"device_uid": "ESP32-CRUD-01", "name": "Duplicate"},
+        json={
+            "device_uid": "ESP32-CRUD-01",
+            "name": "Duplicate",
+        },
     )
     assert dup.status_code == 409
 
-    # Get single device
     get_resp = client.get(f"/api/v1/devices/{device_id}")
     assert get_resp.status_code == 200
     assert get_resp.json()["device_uid"] == "ESP32-CRUD-01"
 
-    # List devices
     list_resp = client.get("/api/v1/devices")
     assert list_resp.status_code == 200
     assert list_resp.json()["total"] == 1
 
-    # Update device
     upd_resp = client.put(
         f"/api/v1/devices/{device_id}",
-        json={"name": "Greenhouse 1 Renamed", "status": "maintenance"},
+        json={
+            "name": "Greenhouse 1 Renamed",
+            "status": "maintenance",
+        },
     )
     assert upd_resp.status_code == 200
     assert upd_resp.json()["name"] == "Greenhouse 1 Renamed"
     assert upd_resp.json()["status"] == "maintenance"
 
-    # Soft delete / deactivate device
     del_resp = client.delete(f"/api/v1/devices/{device_id}")
     assert del_resp.status_code == 204
 
-    # Deactivated device is hidden from default GET
     after_del = client.get(f"/api/v1/devices/{device_id}")
     assert after_del.status_code == 404
 
 
-def test_telemetry_submission_duplicate_and_ack(client: TestClient) -> None:
+def test_telemetry_submission_duplicate_and_ack(
+    client: TestClient,
+    db_session: Session,
+) -> None:
     device = _register_device(client, uid="ESP32-TEL-01")
+
+    admin = _create_admin(db_session, username="telemetry_admin")
+    headers = _auth_header(admin)
+
     collected_at = "2026-12-15T12:00:00Z"
 
-    # First submission -> 201 Created
     resp1 = client.post(
         "/api/v1/telemetry",
+        headers=headers,
         json={
             "message_uid": "tel-msg-0001",
             "device_uid": device["device_uid"],
@@ -79,15 +128,17 @@ def test_telemetry_submission_duplicate_and_ack(client: TestClient) -> None:
         },
     )
     assert resp1.status_code == 201
+
     body1 = resp1.json()
     assert body1["status"] == "accepted"
     assert body1["is_duplicate"] is False
+
     msg_id = body1["telemetry"]["id"]
     assert body1["telemetry"]["delivery_status"] == "received"
 
-    # Duplicate submission -> 200 OK without duplicate record
     resp2 = client.post(
         "/api/v1/telemetry",
+        headers=headers,
         json={
             "message_uid": "tel-msg-0001",
             "device_uid": device["device_uid"],
@@ -100,14 +151,15 @@ def test_telemetry_submission_duplicate_and_ack(client: TestClient) -> None:
         },
     )
     assert resp2.status_code == 200
+
     body2 = resp2.json()
     assert body2["status"] == "duplicate"
     assert body2["is_duplicate"] is True
     assert body2["telemetry"]["id"] == msg_id
 
-    # Acknowledge message
     ack_resp = client.post(
         f"/api/v1/telemetry/{msg_id}/ack",
+        headers=headers,
         json={"note": "Processed and stored"},
     )
     assert ack_resp.status_code == 200
@@ -115,17 +167,29 @@ def test_telemetry_submission_duplicate_and_ack(client: TestClient) -> None:
     assert ack_resp.json()["telemetry"]["delivery_status"] == "acknowledged"
     assert ack_resp.json()["telemetry"]["acknowledged_at"] is not None
 
-    # Attempts history shows accepted -> duplicate -> acknowledged
-    attempts_resp = client.get(f"/api/v1/telemetry/{msg_id}/attempts")
+    attempts_resp = client.get(
+        f"/api/v1/telemetry/{msg_id}/attempts",
+        headers=headers,
+    )
     assert attempts_resp.status_code == 200
-    results = [item["result"] for item in attempts_resp.json()["items"]]
+
+    results = [
+        item["result"]
+        for item in attempts_resp.json()["items"]
+    ]
     assert results == ["accepted", "duplicate", "acknowledged"]
 
 
-def test_unknown_device_and_validation_errors(client: TestClient) -> None:
-    # Unknown device -> 404
+def test_unknown_device_and_validation_errors(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    admin = _create_admin(db_session, username="validation_admin")
+    headers = _auth_header(admin)
+
     unknown_resp = client.post(
         "/api/v1/telemetry",
+        headers=headers,
         json={
             "message_uid": "tel-unknown-01",
             "device_uid": "NON-EXISTENT-NODE",
@@ -137,9 +201,9 @@ def test_unknown_device_and_validation_errors(client: TestClient) -> None:
     assert unknown_resp.status_code == 404
     assert unknown_resp.json()["error"]["code"] == "not_found"
 
-    # Invalid priority / temperature / timestamp without tz -> 422
     invalid_resp = client.post(
         "/api/v1/telemetry",
+        headers=headers,
         json={
             "message_uid": "tel-bad-01",
             "device_uid": "NON-EXISTENT-NODE",
@@ -152,21 +216,29 @@ def test_unknown_device_and_validation_errors(client: TestClient) -> None:
     assert invalid_resp.status_code == 422
     assert invalid_resp.json()["error"]["code"] == "request_validation_error"
 
-    # Invalid UUID path parameter -> 422
     bad_uuid = client.get("/api/v1/devices/not-a-uuid")
     assert bad_uuid.status_code == 422
 
 
-def test_batch_submission_handles_mixed_outcomes(client: TestClient) -> None:
+def test_batch_submission_handles_mixed_outcomes(
+    client: TestClient,
+    db_session: Session,
+) -> None:
     device = _register_device(client, uid="ESP32-BATCH-01")
 
-    # Empty batch rejected with 422
-    empty_resp = client.post("/api/v1/telemetry/batch", json={"messages": []})
+    admin = _create_admin(db_session, username="batch_admin")
+    headers = _auth_header(admin)
+
+    empty_resp = client.post(
+        "/api/v1/telemetry/batch",
+        headers=headers,
+        json={"messages": []},
+    )
     assert empty_resp.status_code == 422
 
-    # Pre-seed one message to trigger duplicate in batch
     client.post(
         "/api/v1/telemetry",
+        headers=headers,
         json={
             "message_uid": "batch-dup-01",
             "device_uid": device["device_uid"],
@@ -178,6 +250,7 @@ def test_batch_submission_handles_mixed_outcomes(client: TestClient) -> None:
 
     batch_resp = client.post(
         "/api/v1/telemetry/batch",
+        headers=headers,
         json={
             "messages": [
                 {
@@ -213,12 +286,15 @@ def test_batch_submission_handles_mixed_outcomes(client: TestClient) -> None:
             ]
         },
     )
+
     assert batch_resp.status_code == 200
+
     data = batch_resp.json()
     assert data["total_submitted"] == 4
     assert data["accepted_count"] == 1
     assert data["duplicate_count"] == 1
     assert data["rejected_count"] == 2
+
     assert [r["outcome"] for r in data["results"]] == [
         "accepted",
         "duplicate",
@@ -227,15 +303,25 @@ def test_batch_submission_handles_mixed_outcomes(client: TestClient) -> None:
     ]
 
 
-def test_telemetry_filtering_and_connection_events(client: TestClient) -> None:
+def test_telemetry_filtering_and_connection_events(
+    client: TestClient,
+    db_session: Session,
+) -> None:
     device = _register_device(client, uid="ESP32-FILTER-01")
     device_id = device["id"]
 
-    t0 = datetime(2026, 12, 15, 8, 0, 0, tzinfo=timezone.utc)
+    admin = _create_admin(db_session, username="filter_admin")
+    headers = _auth_header(admin)
+
+    t0 = datetime(
+        2026, 12, 15, 8, 0, 0,
+        tzinfo=timezone.utc,
+    )
     t1 = t0 + timedelta(minutes=10)
 
     r1 = client.post(
         "/api/v1/telemetry",
+        headers=headers,
         json={
             "message_uid": "flt-01",
             "device_id": device_id,
@@ -246,10 +332,15 @@ def test_telemetry_filtering_and_connection_events(client: TestClient) -> None:
         },
     )
     msg1_id = r1.json()["telemetry"]["id"]
-    client.post(f"/api/v1/telemetry/{msg1_id}/ack")
+
+    client.post(
+        f"/api/v1/telemetry/{msg1_id}/ack",
+        headers=headers,
+    )
 
     client.post(
         "/api/v1/telemetry",
+        headers=headers,
         json={
             "message_uid": "flt-02",
             "device_id": device_id,
@@ -260,24 +351,30 @@ def test_telemetry_filtering_and_connection_events(client: TestClient) -> None:
         },
     )
 
-    # Filter by priority & delivery_status
     crit_resp = client.get(
         "/api/v1/telemetry",
-        params={"device_id": device_id, "priority": "critical", "delivery_status": "received"},
+        headers=headers,
+        params={
+            "device_id": device_id,
+            "priority": "critical",
+            "delivery_status": "received",
+        },
     )
     assert crit_resp.status_code == 200
     assert crit_resp.json()["total"] == 1
     assert crit_resp.json()["items"][0]["message_uid"] == "flt-02"
 
-    # Filter by collection time range
     range_resp = client.get(
         f"/api/v1/devices/{device_id}/telemetry",
-        params={"collected_from": (t0 + timedelta(minutes=5)).isoformat()},
+        params={
+            "collected_from": (
+                t0 + timedelta(minutes=5)
+            ).isoformat(),
+        },
     )
     assert range_resp.status_code == 200
     assert range_resp.json()["total"] == 1
 
-    # Connection events update device status
     ev_resp = client.post(
         f"/api/v1/devices/{device_id}/events",
         json={
@@ -288,26 +385,38 @@ def test_telemetry_filtering_and_connection_events(client: TestClient) -> None:
         },
     )
     assert ev_resp.status_code == 201
-    assert client.get(f"/api/v1/devices/{device_id}").json()["status"] == "offline"
 
-    events_list = client.get(f"/api/v1/devices/{device_id}/events")
+    assert client.get(
+        f"/api/v1/devices/{device_id}"
+    ).json()["status"] == "offline"
+
+    events_list = client.get(
+        f"/api/v1/devices/{device_id}/events"
+    )
     assert events_list.status_code == 200
     assert events_list.json()["total"] == 1
 
 
-def test_android_sync_session_and_dashboard_stats(client: TestClient) -> None:
-    device = _register_device(client, uid="ESP32-SYNC-01", name="Field Node")
+def test_android_sync_session_and_dashboard_stats(
+    client: TestClient,
+) -> None:
+    device = _register_device(
+        client,
+        uid="ESP32-SYNC-01",
+        name="Field Node",
+    )
     device_id = device["id"]
 
-    # Start sync session
     sess_resp = client.post(
         "/api/v1/sync/sessions",
-        json={"device_uid": "ESP32-SYNC-01", "client_identifier": "android-pixel-01"},
+        json={
+            "device_uid": "ESP32-SYNC-01",
+            "client_identifier": "android-pixel-01",
+        },
     )
     assert sess_resp.status_code == 201
     session_id = sess_resp.json()["id"]
 
-    # Upload 2 messages via Android sync session
     upload_resp = client.post(
         f"/api/v1/sync/sessions/{session_id}/messages",
         json={
@@ -334,7 +443,6 @@ def test_android_sync_session_and_dashboard_stats(client: TestClient) -> None:
     assert upload_resp.status_code == 200
     assert upload_resp.json()["accepted_count"] == 2
 
-    # Re-upload same messages -> deduplicated cleanly
     reupload_resp = client.post(
         f"/api/v1/sync/sessions/{session_id}/messages",
         json={
@@ -353,7 +461,6 @@ def test_android_sync_session_and_dashboard_stats(client: TestClient) -> None:
     assert reupload_resp.json()["duplicate_count"] == 1
     assert reupload_resp.json()["accepted_count"] == 0
 
-    # Complete sync session
     comp_resp = client.post(
         f"/api/v1/sync/sessions/{session_id}/complete",
         json={"status": "completed"},
@@ -363,7 +470,8 @@ def test_android_sync_session_and_dashboard_stats(client: TestClient) -> None:
     assert comp_resp.json()["messages_synchronized"] == 2
     assert comp_resp.json()["messages_duplicated"] == 1
 
-    # Dashboard statistics reflect real persisted values
+    assert comp_resp.json()["messages_received"] == 3
+
     stats = client.get("/api/v1/dashboard/statistics").json()
     assert stats["total_devices"] == 1
     assert stats["total_received_messages"] == 2
@@ -374,10 +482,115 @@ def test_android_sync_session_and_dashboard_stats(client: TestClient) -> None:
     queues = client.get("/api/v1/dashboard/queues").json()
     assert queues["total_unacknowledged"] == 2
 
-    dev_detail = client.get(f"/api/v1/dashboard/devices/{device_id}")
+    dev_detail = client.get(
+        f"/api/v1/dashboard/devices/{device_id}"
+    )
     assert dev_detail.status_code == 200
     assert dev_detail.json()["delivery_summary"]["total_messages"] == 2
     assert len(dev_detail.json()["recent_sync_sessions"]) == 1
 
-    # Missing session returns 404
-    assert client.get(f"/api/v1/sync/sessions/{uuid.uuid4()}").status_code == 404
+    assert client.get(
+        f"/api/v1/sync/sessions/{uuid.uuid4()}"
+    ).status_code == 404
+
+
+
+
+def test_same_message_uid_from_different_devices_returns_conflict(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    device1 = _register_device(client, uid="ESP32-UID-01")
+    device2 = _register_device(client, uid="ESP32-UID-02")
+
+    admin = _create_admin(db_session, username="global_uid_admin")
+    headers = _auth_header(admin)
+
+    payload = {
+        "message_uid": "globally-unique-message-001",
+        "temperature": 23.5,
+        "light_level": 500.0,
+        "priority": "normal",
+        "source": "esp32_direct",
+        "collected_at": "2026-12-17T10:00:00Z",
+    }
+
+    first_response = client.post(
+        "/api/v1/telemetry",
+        headers=headers,
+        json={
+            **payload,
+            "device_uid": device1["device_uid"],
+        },
+    )
+    assert first_response.status_code == 201
+
+    duplicate_response = client.post(
+        "/api/v1/telemetry",
+        headers=headers,
+        json={
+            **payload,
+            "device_uid": device1["device_uid"],
+        },
+    )
+    assert duplicate_response.status_code == 200
+    assert duplicate_response.json()["is_duplicate"] is True
+
+    conflict_response = client.post(
+        "/api/v1/telemetry",
+        headers=headers,
+        json={
+            **payload,
+            "device_uid": device2["device_uid"],
+        },
+    )
+    assert conflict_response.status_code == 409
+
+def test_client_cannot_override_sync_session_counters(
+    client: TestClient,
+) -> None:
+    device = _register_device(
+        client,
+        uid="ESP32-COUNTERS-01",
+        name="Counter Test Device",
+    )
+
+    # Create a synchronization session.
+    session_response = client.post(
+        "/api/v1/sync/sessions",
+        json={
+            "device_uid": device["device_uid"],
+            "client_identifier": "android-counter-test",
+        },
+    )
+
+    assert session_response.status_code == 201
+    session_id = session_response.json()["id"]
+
+    # Try to inject arbitrary counter values during completion.
+    complete_response = client.post(
+        f"/api/v1/sync/sessions/{session_id}/complete",
+        json={
+            "status": "completed",
+            "messages_received": 999,
+            "messages_synchronized": 500,
+            "messages_duplicated": 499,
+        },
+    )
+
+    # Extra counter fields must be rejected by the schema.
+    assert complete_response.status_code == 422
+
+    # Verify that the session was not completed or modified.
+    session_response = client.get(
+        f"/api/v1/sync/sessions/{session_id}"
+    )
+
+    assert session_response.status_code == 200
+
+    session_data = session_response.json()
+
+    assert session_data["status"] == "in_progress"
+    assert session_data["messages_received"] == 0
+    assert session_data["messages_synchronized"] == 0
+    assert session_data["messages_duplicated"] == 0

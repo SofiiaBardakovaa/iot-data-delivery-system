@@ -1,38 +1,46 @@
 services:
-  db:
-    image: postgres:16-alpine
-    container_name: iot_delivery_postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-iot_delivery_db}
-      POSTGRES_USER: ${POSTGRES_USER:-iot_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-iot_password}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-iot_user} -d ${POSTGRES_DB:-iot_delivery_db}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+    db:
+        image: postgres:16-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: ${POSTGRES_DB:-iot_delivery_db}
+            POSTGRES_USER: ${POSTGRES_USER:-iot_user}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-iot_password}
+        ports:
+            - "${POSTGRES_PORT:-5432}:5432"
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+        healthcheck:
+            test:
+                [
+                    "CMD-SHELL",
+                    "pg_isready -U ${POSTGRES_USER:-iot_user} -d ${POSTGRES_DB:-iot_delivery_db}",
+                ]
+            interval: 5s
+            timeout: 5s
+            retries: 10
 
-  api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: iot_delivery_api
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      APP_ENV: ${APP_ENV:-production}
-      DEBUG: ${DEBUG:-false}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-iot_user}:${POSTGRES_PASSWORD:-iot_password}@db:5432/${POSTGRES_DB:-iot_delivery_db}
-      API_V1_PREFIX: /api/v1
-    ports:
-      - "8000:8000"
+    api:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        restart: unless-stopped
+        depends_on:
+            db:
+                condition: service_healthy
+        environment:
+            APP_ENV: ${APP_ENV:-production}
+            DEBUG: ${DEBUG:-false}
+            DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-iot_user}:${POSTGRES_PASSWORD:-iot_password}@db:5432/${POSTGRES_DB:-iot_delivery_db}
+            API_V1_PREFIX: /api/v1
+            LLM_PROVIDER_URL: ${LLM_PROVIDER_URL:-}
+            LLM_MODEL_NAME: ${LLM_MODEL_NAME:-}
+            LLM_API_KEY: ${LLM_API_KEY:-}
+            LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-45}
+            LLM_MAX_EVENTS: ${LLM_MAX_EVENTS:-150}
+            LLM_MAX_ATTEMPTS: ${LLM_MAX_ATTEMPTS:-200}
+        ports:
+            - "8000:8000"
 
 volumes:
-  postgres_data:
+    postgres_data:

@@ -73,6 +73,38 @@ class DatabaseOperationError(AppError):
         )
 
 
+class UnauthorizedError(AppError):
+    """Raised when authentication credentials are missing, invalid, or expired."""
+
+    def __init__(
+        self,
+        message: str = "Authentication credentials were not provided or are invalid.",
+        details: Any = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code="unauthorized",
+            details=details,
+        )
+
+
+class ForbiddenError(AppError):
+    """Raised when an authenticated user lacks the required role or permission."""
+
+    def __init__(
+        self,
+        message: str = "You do not have permission to perform this action.",
+        details: Any = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="forbidden",
+            details=details,
+        )
+
+
 def _error_payload(code: str, message: str, details: Any = None) -> dict[str, Any]:
     """Build a uniform error envelope."""
     payload: dict[str, Any] = {"error": {"code": code, "message": message}}

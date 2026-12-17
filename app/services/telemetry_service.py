@@ -1,3 +1,4 @@
+
 """Business logic for DTN telemetry ingestion, deduplication, and ACK tracking."""
 
 from __future__ import annotations
@@ -6,9 +7,18 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from pydantic import ValidationError
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.enums import AttemptResult, DeliveryStatus, DeviceStatus, MessagePriority, TelemetrySource
+from app.core.enums import (
+    AttemptResult,
+    DeliveryStatus,
+    DeviceStatus,
+    MessagePriority,
+    SyncSessionStatus,
+    TelemetrySource,
+)
 from app.core.exceptions import ConflictError, NotFoundError, ValidationDomainError
 from app.models.delivery_attempt import DeliveryAttempt
 from app.models.device import Device
@@ -26,6 +36,7 @@ from app.schemas.telemetry import (
     TelemetryCreate,
     TelemetryRead,
 )
+from app.services.settings_service import SystemSettingsService
 
 
 class TelemetryService:
@@ -34,14 +45,25 @@ class TelemetryService:
     @staticmethod
     def _resolve_device(db: Session, payload: TelemetryCreate) -> Device:
         device: Device | None = None
+
         if payload.device_id is not None:
-            device = DeviceRepository.get_by_id(db, payload.device_id, include_deleted=True)
+            device = DeviceRepository.get_by_id(
+                db,
+                payload.device_id,
+                include_deleted=True,
+            )
         elif payload.device_uid is not None:
-            device = DeviceRepository.get_by_uid(db, payload.device_uid, include_deleted=True)
+            device = DeviceRepository.get_by_uid(
+                db,
+                payload.device_uid,
+                include_deleted=True,
+            )
 
         if device is None:
             identifier = payload.device_id or payload.device_uid
-            raise NotFoundError(f"Unknown device '{identifier}'. Register the device before sending telemetry.")
+            raise NotFoundError(
+                f"Unknown device '{identifier}'. Register the device before sending telemetry."
+            )
 
         if payload.device_id is not None and payload.device_uid is not None:
             if device.device_uid != payload.device_uid:
@@ -53,6 +75,7 @@ class TelemetryService:
             raise ConflictError(
                 f"Device '{device.device_uid}' is deactivated and cannot accept new telemetry."
             )
+
         return device
 
     @staticmethod
@@ -63,14 +86,132 @@ class TelemetryService:
     ) -> SynchronizationSession | None:
         if sync_session_id is None:
             return None
+
         sync_session = SyncSessionRepository.get_by_id(db, sync_session_id)
+
         if sync_session is None:
-            raise NotFoundError(f"Synchronization session '{sync_session_id}' was not found.")
+            raise NotFoundError(
+                f"Synchronization session '{sync_session_id}' was not found."
+            )
+
         if sync_session.device_id != device_id:
             raise ValidationDomainError(
                 "Telemetry message device does not match the synchronization session's device."
             )
+
+        if sync_session.status != SyncSessionStatus.IN_PROGRESS.value:
+            raise ConflictError(
+                f"Synchronization session '{sync_session_id}' has status "
+                f"'{sync_session.status}' and cannot accept additional messages."
+            )
+
         return sync_session
+
+    @staticmethod
+    def _increment_sync_session_counters(
+        db: Session,
+        sync_session: SynchronizationSession,
+        *,
+        synchronized: bool,
+    ) -> None:
+        """
+        Atomically increment synchronization session counters.
+
+        The database performs the increment directly, preventing lost
+        updates when multiple requests process messages concurrently.
+
+        Counters are updated only while the session is IN_PROGRESS.
+        """
+        values = {
+            "messages_received": (
+                SynchronizationSession.messages_received + 1
+            ),
+        }
+
+        if synchronized:
+            values["messages_synchronized"] = (
+                SynchronizationSession.messages_synchronized + 1
+            )
+        else:
+            values["messages_duplicated"] = (
+                SynchronizationSession.messages_duplicated + 1
+            )
+
+        result = db.execute(
+            update(SynchronizationSession)
+            .where(
+                SynchronizationSession.id == sync_session.id,
+                SynchronizationSession.status
+                == SyncSessionStatus.IN_PROGRESS.value,
+            )
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+
+        if result.rowcount != 1:
+            raise ConflictError(
+                f"Synchronization session '{sync_session.id}' "
+                "is no longer available for receiving messages."
+            )
+
+        # Discard stale ORM values. They will be reloaded from the database.
+        db.expire(
+            sync_session,
+            attribute_names=[
+                "messages_received",
+                "messages_synchronized",
+                "messages_duplicated",
+            ],
+        )
+
+    @classmethod
+    def _record_duplicate(
+        cls,
+        db: Session,
+        *,
+        existing: TelemetryMessage,
+        device: Device,
+        sync_session: SynchronizationSession | None,
+        retry_delay_seconds: float | None,
+        now: datetime,
+        commit: bool,
+    ) -> tuple[TelemetryMessage, bool]:
+        if existing.device_id != device.id:
+            raise ConflictError(
+                f"message_uid '{existing.message_uid}' is already associated with another device."
+            )
+
+        next_attempt = TelemetryRepository.get_next_attempt_number(
+            db,
+            existing.id,
+        )
+
+        attempt = DeliveryAttempt(
+            message_id=existing.id,
+            attempt_number=next_attempt,
+            attempted_at=now,
+            result=AttemptResult.DUPLICATE.value,
+            error_description=(
+                "Duplicate message_uid detected; original telemetry preserved."
+            ),
+            retry_delay_seconds=retry_delay_seconds,
+        )
+
+        TelemetryRepository.add_attempt(db, attempt)
+        device.last_seen_at = now
+
+        if sync_session is not None:
+            cls._increment_sync_session_counters(
+                db,
+                sync_session,
+                synchronized=False,
+            )
+
+        if commit:
+            db.commit()
+            db.refresh(existing)
+
+        return existing, True
 
     @classmethod
     def ingest_single(
@@ -80,38 +221,41 @@ class TelemetryService:
         *,
         commit: bool = True,
     ) -> tuple[TelemetryMessage, bool]:
-        """Persist a telemetry message or suppress duplicate message_uid cleanly."""
+        """Persist telemetry or handle a duplicate globally unique message UID."""
+
         device = cls._resolve_device(db, payload)
-        sync_session = cls._resolve_sync_session(db, payload.sync_session_id, device.id)
+
+        sync_session = cls._resolve_sync_session(
+            db,
+            payload.sync_session_id,
+            device.id,
+        )
+
         now = datetime.now(timezone.utc)
 
-        existing = TelemetryRepository.get_by_uid(db, payload.message_uid)
-        if existing is not None:
-            if existing.device_id != device.id:
-                raise ConflictError(
-                    f"message_uid '{payload.message_uid}' is already associated with another device."
-                )
+        existing = TelemetryRepository.get_by_uid(
+            db,
+            payload.message_uid,
+        )
 
-            next_attempt = TelemetryRepository.get_next_attempt_number(db, existing.id)
-            attempt = DeliveryAttempt(
-                message_id=existing.id,
-                attempt_number=next_attempt,
-                attempted_at=now,
-                result=AttemptResult.DUPLICATE.value,
-                error_description="Duplicate message_uid detected; original telemetry preserved.",
-                retry_delay_seconds=payload.retry_delay_seconds,
+        # The UID already belongs to another device.
+        if existing is not None and existing.device_id != device.id:
+            raise ConflictError(
+                f"message_uid '{payload.message_uid}' is already associated "
+                "with another device."
             )
-            TelemetryRepository.add_attempt(db, attempt)
-            device.last_seen_at = now
 
-            if sync_session is not None:
-                sync_session.messages_received += 1
-                sync_session.messages_duplicated += 1
-
-            if commit:
-                db.commit()
-                db.refresh(existing)
-            return existing, True
+        # The same device has already submitted this message.
+        if existing is not None:
+            return cls._record_duplicate(
+                db,
+                existing=existing,
+                device=device,
+                sync_session=sync_session,
+                retry_delay_seconds=payload.retry_delay_seconds,
+                now=now,
+                commit=commit,
+            )
 
         message = TelemetryMessage(
             message_uid=payload.message_uid,
@@ -126,7 +270,36 @@ class TelemetryService:
             received_at=now,
             created_at=now,
         )
-        TelemetryRepository.add_message(db, message)
+
+        try:
+            # Protect against simultaneous submissions of the same UID.
+            with db.begin_nested():
+                TelemetryRepository.add_message(db, message)
+
+        except IntegrityError:
+            concurrent_existing = TelemetryRepository.get_by_uid(
+                db,
+                payload.message_uid,
+            )
+
+            if concurrent_existing is None:
+                raise
+
+            if concurrent_existing.device_id != device.id:
+                raise ConflictError(
+                    f"message_uid '{payload.message_uid}' is already associated "
+                    "with another device."
+                )
+
+            return cls._record_duplicate(
+                db,
+                existing=concurrent_existing,
+                device=device,
+                sync_session=sync_session,
+                retry_delay_seconds=payload.retry_delay_seconds,
+                now=now,
+                commit=commit,
+            )
 
         attempt = DeliveryAttempt(
             message_id=message.id,
@@ -135,19 +308,25 @@ class TelemetryService:
             result=AttemptResult.ACCEPTED.value,
             retry_delay_seconds=payload.retry_delay_seconds,
         )
+
         TelemetryRepository.add_attempt(db, attempt)
 
         device.last_seen_at = now
+
         if device.status == DeviceStatus.OFFLINE.value:
             device.status = DeviceStatus.ACTIVE.value
 
         if sync_session is not None:
-            sync_session.messages_received += 1
-            sync_session.messages_synchronized += 1
+            cls._increment_sync_session_counters(
+                db,
+                sync_session,
+                synchronized=True,
+            )
 
         if commit:
             db.commit()
             db.refresh(message)
+
         return message, False
 
     @classmethod
@@ -157,45 +336,90 @@ class TelemetryService:
         payload: TelemetryBatchCreate,
     ) -> TelemetryBatchResponse:
         """Process a batch of telemetry items individually inside savepoints."""
+
+        max_batch_size = SystemSettingsService.get_int_value(
+            db,
+            "max_telemetry_batch_size",
+            500,
+        )
+
+        if len(payload.messages) > max_batch_size:
+            raise ValidationDomainError(
+                f"Batch size {len(payload.messages)} exceeds configured limit "
+                f"of {max_batch_size}."
+            )
+
         if payload.sync_session_id is not None:
-            batch_session = SyncSessionRepository.get_by_id(db, payload.sync_session_id)
+            batch_session = SyncSessionRepository.get_by_id(
+                db,
+                payload.sync_session_id,
+            )
+
             if batch_session is None:
                 raise NotFoundError(
                     f"Synchronization session '{payload.sync_session_id}' was not found."
                 )
 
+            if batch_session.status != SyncSessionStatus.IN_PROGRESS.value:
+                raise ConflictError(
+                    f"Synchronization session '{payload.sync_session_id}' has status "
+                    f"'{batch_session.status}' and cannot accept additional messages."
+                )
+
         accepted_count = 0
         duplicate_count = 0
         rejected_count = 0
+
         results: list[TelemetryBatchItemResult] = []
 
         for idx, raw_item in enumerate(payload.messages):
-            raw_uid = raw_item.get("message_uid") if isinstance(raw_item, dict) else None
+            raw_uid = (
+                raw_item.get("message_uid")
+                if isinstance(raw_item, dict)
+                else None
+            )
+
             item_data = dict(raw_item) if isinstance(raw_item, dict) else {}
-            if payload.sync_session_id is not None and "sync_session_id" not in item_data:
+
+            if (
+                payload.sync_session_id is not None
+                and "sync_session_id" not in item_data
+            ):
                 item_data["sync_session_id"] = str(payload.sync_session_id)
 
             try:
                 validated = TelemetryCreate.model_validate(item_data)
+
             except ValidationError as exc:
                 rejected_count += 1
+
                 err_msg = "; ".join(
-                    f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
+                    f"{'.'.join(str(p) for p in error['loc'])}: {error['msg']}"
+                    for error in exc.errors()
                 )
+
                 results.append(
                     TelemetryBatchItemResult(
                         index=idx,
-                        message_uid=str(raw_uid) if raw_uid is not None else None,
+                        message_uid=(
+                            str(raw_uid) if raw_uid is not None else None
+                        ),
                         outcome="rejected",
                         error=err_msg,
                         telemetry=None,
                     )
                 )
+
                 continue
 
             try:
                 with db.begin_nested():
-                    msg, is_duplicate = cls.ingest_single(db, validated, commit=False)
+                    msg, is_duplicate = cls.ingest_single(
+                        db,
+                        validated,
+                        commit=False,
+                    )
+
                 if is_duplicate:
                     duplicate_count += 1
                     outcome = "duplicate"
@@ -212,8 +436,14 @@ class TelemetryService:
                         telemetry=TelemetryRead.model_validate(msg),
                     )
                 )
-            except (NotFoundError, ConflictError, ValidationDomainError) as exc:
+
+            except (
+                NotFoundError,
+                ConflictError,
+                ValidationDomainError,
+            ) as exc:
                 rejected_count += 1
+
                 results.append(
                     TelemetryBatchItemResult(
                         index=idx,
@@ -225,6 +455,7 @@ class TelemetryService:
                 )
 
         db.commit()
+
         return TelemetryBatchResponse(
             total_submitted=len(payload.messages),
             accepted_count=accepted_count,
@@ -234,10 +465,17 @@ class TelemetryService:
         )
 
     @staticmethod
-    def get_message(db: Session, message_id: UUID) -> TelemetryMessage:
+    def get_message(
+        db: Session,
+        message_id: UUID,
+    ) -> TelemetryMessage:
         msg = TelemetryRepository.get_by_id(db, message_id)
+
         if msg is None:
-            raise NotFoundError(f"Telemetry message '{message_id}' was not found.")
+            raise NotFoundError(
+                f"Telemetry message '{message_id}' was not found."
+            )
+
         return msg
 
     @staticmethod
@@ -258,9 +496,16 @@ class TelemetryService:
         sort_order: str = "desc",
     ) -> tuple[list[TelemetryMessage], int]:
         if device_id is not None:
-            device = DeviceRepository.get_by_id(db, device_id, include_deleted=False)
+            device = DeviceRepository.get_by_id(
+                db,
+                device_id,
+                include_deleted=False,
+            )
+
             if device is None:
-                raise NotFoundError(f"Device '{device_id}' was not found.")
+                raise NotFoundError(
+                    f"Device '{device_id}' was not found."
+                )
 
         return TelemetryRepository.list_messages(
             db,
@@ -285,8 +530,11 @@ class TelemetryService:
         payload: TelemetryAckRequest | None = None,
     ) -> TelemetryAckResponse:
         msg = TelemetryRepository.get_by_id(db, message_id)
+
         if msg is None:
-            raise NotFoundError(f"Telemetry message '{message_id}' was not found.")
+            raise NotFoundError(
+                f"Telemetry message '{message_id}' was not found."
+            )
 
         if msg.delivery_status == DeliveryStatus.ACKNOWLEDGED.value:
             return TelemetryAckResponse(
@@ -296,10 +544,15 @@ class TelemetryService:
             )
 
         now = datetime.now(timezone.utc)
+
         msg.delivery_status = DeliveryStatus.ACKNOWLEDGED.value
         msg.acknowledged_at = now
 
-        next_attempt = TelemetryRepository.get_next_attempt_number(db, msg.id)
+        next_attempt = TelemetryRepository.get_next_attempt_number(
+            db,
+            msg.id,
+        )
+
         ack_attempt = DeliveryAttempt(
             message_id=msg.id,
             attempt_number=next_attempt,
@@ -307,7 +560,9 @@ class TelemetryService:
             result=AttemptResult.ACKNOWLEDGED.value,
             error_description=payload.note if payload else None,
         )
+
         TelemetryRepository.add_attempt(db, ack_attempt)
+
         db.commit()
         db.refresh(msg)
 
@@ -326,6 +581,15 @@ class TelemetryService:
         offset: int = 0,
     ) -> tuple[list[DeliveryAttempt], int]:
         msg = TelemetryRepository.get_by_id(db, message_id)
+
         if msg is None:
-            raise NotFoundError(f"Telemetry message '{message_id}' was not found.")
-        return TelemetryRepository.list_attempts(db, message_id, limit=limit, offset=offset)
+            raise NotFoundError(
+                f"Telemetry message '{message_id}' was not found."
+            )
+
+        return TelemetryRepository.list_attempts(
+            db,
+            message_id,
+            limit=limit,
+            offset=offset,
+        )

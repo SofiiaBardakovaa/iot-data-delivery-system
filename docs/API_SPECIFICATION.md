@@ -198,3 +198,15 @@
 ## 8. Моделювання відмов зв’язку
 
 Згідно з архітектурою Vision & Scope, переривання мережі моделюється **безпосередньо на вузлі ESP32** (апаратним перемикачем Wi-Fi), тому сервер не містить окремих ендпоїнтів примусового відключення, щоб не створювати конфліктуючих механізмів. Натомість сервер фіксує всі фактичні події відключення, повторного підключення та повторних спроб через `POST /api/v1/devices/{device_id}/events` і параметри `retry_delay_seconds`.
+
+
+## Analytics and LLM delay explanations
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/v1/analytics/delay-explanations` | Analyze delivery delay evidence using the configured LLM |
+| GET | `/api/v1/analytics/delay-explanations` | List saved LLM analyses |
+| GET | `/api/v1/analytics/delay-explanations/{analysis_id}` | Retrieve a saved LLM analysis |
+
+See [LLM_ANALYSIS.md](LLM_ANALYSIS.md) for request/response details, provider configuration,
+evidence selection, persistence, and failure behavior.

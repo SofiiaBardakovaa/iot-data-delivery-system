@@ -66,3 +66,37 @@ class SyncSessionStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     PARTIAL = "partial"
+
+
+class UserRole(StrEnum):
+    """Role-Based Access Control (RBAC) roles."""
+
+    ADMIN = "admin"
+    OPERATOR = "operator"
+    VIEWER = "viewer"
+    DEVICE = "device"
+
+
+class UserStatus(StrEnum):
+    """Lifecycle status of an administrative/operational user account."""
+
+    ACTIVE = "active"
+    BLOCKED = "blocked"
+    DEACTIVATED = "deactivated"
+
+
+class SettingValueType(StrEnum):
+    """Supported scalar data types for configurable system settings."""
+
+    INT = "int"
+    FLOAT = "float"
+    BOOL = "bool"
+    STRING = "string"
+
+
+class AuditResult(StrEnum):
+    """Outcome of an audited administrative or security-sensitive operation."""
+
+    SUCCESS = "success"
+    FAILURE = "failure"
+    DENIED = "denied"

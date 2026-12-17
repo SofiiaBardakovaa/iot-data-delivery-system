@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, String, Uuid
+from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -48,12 +48,13 @@ class TelemetryMessage(Base):
             "source IN ('esp32_direct', 'android_sync')",
             name="ck_telemetry_source",
         ),
+        UniqueConstraint("message_uid", name="uq_telemetry_message_uid"),
         Index("ix_telemetry_device_collected", "device_id", "collected_at"),
         Index("ix_telemetry_status_priority", "delivery_status", "priority"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    message_uid: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    message_uid: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     device_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("devices.id", ondelete="RESTRICT"),

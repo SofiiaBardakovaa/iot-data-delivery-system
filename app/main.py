@@ -26,6 +26,10 @@ OPENAPI_TAGS = [
         "description": "Android BLE Data Mule synchronization session tracking and buffered upload.",
     },
     {
+        "name": "Analytics",
+        "description": "Evidence-based delay explanations generated from delivery logs and statistics using an optional LLM provider.",
+    },
+    {
         "name": "Dashboard",
         "description": "Real-time database-backed monitoring views, priority queues, and aggregated statistics.",
     },

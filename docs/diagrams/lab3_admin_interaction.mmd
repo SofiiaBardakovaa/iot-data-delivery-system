@@ -1,0 +1,29 @@
+sequenceDiagram
+    actor Admin as Адміністратор
+    participant API as FastAPI Admin API
+    participant Auth as JWT/RBAC
+    participant Service as Admin/Settings Service
+    participant Repo as Repository
+    participant DB as PostgreSQL
+    participant Audit as Audit Service
+
+    Admin->>API: PATCH /admin/settings/{key}
+    API->>Auth: Перевірити Bearer JWT та роль
+    Auth-->>API: Користувач ADMIN підтверджений
+    API->>Service: update_setting(key, payload, actor)
+    Service->>Repo: Отримати параметр за key
+    Repo->>DB: SELECT system_settings
+    DB-->>Repo: Поточне значення
+    Repo-->>Service: SystemSetting
+    Service->>Service: Перевірити тип і допустимий діапазон
+    alt Значення некоректне
+        Service-->>API: ValidationDomainError
+        API-->>Admin: HTTP 400
+    else Значення коректне
+        Service->>Audit: Записати old/new value та actor
+        Audit->>DB: INSERT audit_logs
+        Service->>DB: UPDATE system_settings
+        DB-->>Service: Commit
+        Service-->>API: Оновлений параметр
+        API-->>Admin: HTTP 200 + SystemSettingRead
+    end

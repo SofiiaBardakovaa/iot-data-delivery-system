@@ -1,0 +1,28 @@
+digraph Activity {
+  graph [rankdir=TB, bgcolor="white", pad="0.25", nodesep="0.28", ranksep="0.38", label="UML Activity Diagram — обробка телеметрії", labelloc=t, fontsize=18, fontname="DejaVu Sans"];
+  node [shape=box, style="rounded,filled", fillcolor="#F4F7FB", color="#46627F", fontname="DejaVu Sans", fontsize=10, margin="0.16,0.10"];
+  edge [color="#46627F", fontname="DejaVu Sans", fontsize=9, arrowsize=0.7];
+  start [shape=oval, label="Початок", fillcolor="#E7F5E9"];
+  validate [label="Перевірити структуру\nта обов'язкові поля"];
+  valid [shape=diamond, label="Дані\nвалідні?", fillcolor="#FFF5D6"];
+  device [label="Знайти пристрій\nза device_uid"];
+  active [shape=diamond, label="Пристрій існує\nта активний?", fillcolor="#FFF5D6"];
+  duplicate [label="Перевірити message_uid\nдля цього пристрою"];
+  exists [shape=diamond, label="Повідомлення\nвже існує?", fillcolor="#FFF5D6"];
+  store [label="Зберегти телеметрію\nта delivery attempt"];
+  ack [label="Повернути accepted\nта ACK", fillcolor="#E7F5E9"];
+  dup [label="Повернути duplicate\nта ACK без повторного запису", fillcolor="#E7F5E9"];
+  reject [label="Відхилити запит /\nповернути помилку", fillcolor="#FCE8E6"];
+  end [shape=oval, label="Завершення", fillcolor="#E7F5E9"];
+  start -> validate -> valid;
+  valid -> device [label="Так"];
+  valid -> reject [label="Ні"];
+  device -> active;
+  active -> duplicate [label="Так"];
+  active -> reject [label="Ні"];
+  duplicate -> exists;
+  exists -> dup [label="Так"];
+  exists -> store [label="Ні"];
+  store -> ack;
+  ack -> end; dup -> end; reject -> end;
+}

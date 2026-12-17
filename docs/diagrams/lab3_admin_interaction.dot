@@ -1,0 +1,27 @@
+digraph Sequence {
+  graph [rankdir=LR, bgcolor="white", pad="0.25", nodesep="0.35", ranksep="0.5", label="UML Interaction Diagram — зміна системного параметра", labelloc=t, fontsize=18, fontname="DejaVu Sans"];
+  node [shape=box, style="rounded,filled", fillcolor="#F4F7FB", color="#46627F", fontname="DejaVu Sans", fontsize=9, margin="0.13,0.10"];
+  edge [color="#46627F", fontname="DejaVu Sans", fontsize=8, arrowsize=0.7];
+  admin [label="Адміністратор"];
+  api [label="FastAPI\nAdmin API"];
+  auth [label="JWT / RBAC"];
+  service [label="Settings\nService"];
+  repo [label="Settings\nRepository"];
+  db [label="PostgreSQL"];
+  audit [label="Audit\nService"];
+  admin -> api [label="PATCH /admin/settings/{key}"];
+  api -> auth [label="Перевірка токена й ролі"];
+  auth -> api [label="ADMIN підтверджено"];
+  api -> service [label="update_setting(key, payload, actor)"];
+  service -> repo [label="get_by_key(key)"];
+  repo -> db [label="SELECT system_settings"];
+  db -> repo [label="Поточне значення"];
+  repo -> service [label="SystemSetting"];
+  service -> service [label="Валідація типу / діапазону"];
+  service -> audit [label="Записати old/new value"];
+  audit -> db [label="INSERT audit_logs"];
+  service -> db [label="UPDATE system_settings + COMMIT"];
+  db -> service [label="Успішне збереження"];
+  service -> api [label="SystemSettingRead"];
+  api -> admin [label="HTTP 200"];
+}
