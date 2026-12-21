@@ -362,3 +362,7 @@ alembic revision --autogenerate -m "migration description"
 - **Fault tolerance** — аналітичні компоненти не блокують основний процес приймання та збереження телеметрії.
 
 Проєкт розвивається як серверна частина комплексної IoT-системи, що поєднує пристрої ESP32, Android BLE Data Mule, backend API та базу даних PostgreSQL.
+
+## IoT-клієнт ESP32 (лабораторна робота №4)
+
+Прошивка ESP32 (DHT22, BH1750, перемикач доступності мережі) знаходиться в каталозі [`iot-client/`](iot-client/) і використовує наявні маршрути `POST /api/v1/auth/login`, `POST /api/v1/telemetry`, `POST /api/v1/telemetry/{id}/ack` та `POST /api/v1/devices/{id}/events` без змін серверної частини. Документація та звіт: [`docs/lab4/`](docs/lab4/). Контрактні тести: `tests/test_iot_client_contract.py`.
