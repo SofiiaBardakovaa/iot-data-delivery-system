@@ -1,0 +1,59 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- D:\university\3_course_1st_semester\AtRK\lab1\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\university\3_course_1st_semester\AtRK\lab1
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.16.0, cov-6.3.0
+collecting ... collected 37 items
+
+tests/test_admin_api.py::test_admin_routes_require_authentication PASSED [  2%]
+tests/test_admin_api.py::test_viewer_cannot_access_admin_settings PASSED [  5%]
+tests/test_admin_api.py::test_admin_can_list_settings_and_audit_logs PASSED [  8%]
+tests/test_admin_api.py::test_auth_me_returns_public_user_fields PASSED  [ 10%]
+tests/test_admin_api.py::test_admin_can_create_user_without_exposing_password_hash PASSED [ 13%]
+tests/test_admin_api.py::test_last_active_admin_cannot_be_deactivated PASSED [ 16%]
+tests/test_admin_api.py::test_admin_can_update_validated_setting PASSED  [ 18%]
+tests/test_api.py::test_device_crud_and_soft_deactivation PASSED         [ 21%]
+tests/test_api.py::test_telemetry_submission_duplicate_and_ack PASSED    [ 24%]
+tests/test_api.py::test_unknown_device_and_validation_errors PASSED      [ 27%]
+tests/test_api.py::test_batch_submission_handles_mixed_outcomes PASSED   [ 29%]
+tests/test_api.py::test_telemetry_filtering_and_connection_events PASSED [ 32%]
+tests/test_api.py::test_android_sync_session_and_dashboard_stats PASSED  [ 35%]
+tests/test_api.py::test_same_message_uid_from_different_devices_returns_conflict PASSED [ 37%]
+tests/test_api.py::test_client_cannot_override_sync_session_counters PASSED [ 40%]
+tests/test_concurrency.py::test_parallel_ingestion_updates_counters_atomically SKIPPED [ 43%]
+tests/test_concurrency.py::test_parallel_duplicate_uid_creates_only_one_message SKIPPED [ 45%]
+tests/test_concurrency.py::test_ingestion_racing_with_session_completion SKIPPED [ 48%]
+tests/test_database.py::test_create_device_success PASSED                [ 51%]
+tests/test_database.py::test_create_telemetry_and_relationships PASSED   [ 54%]
+tests/test_database.py::test_foreign_key_rejects_unknown_device PASSED   [ 56%]
+tests/test_database.py::test_unique_message_uid_constraint PASSED        [ 59%]
+tests/test_database.py::test_invalid_sensor_and_status_rejected_by_check_constraints PASSED [ 62%]
+tests/test_database.py::test_delivery_attempt_and_connection_event_creation PASSED [ 64%]
+tests/test_database.py::test_alembic_upgrade_and_downgrade PASSED        [ 67%]
+tests/test_integration.py::test_full_iot_delivery_workflow PASSED        [ 70%]
+tests/test_iot_client_contract.py::test_firmware_payload_delivery_duplicate_and_ack PASSED [ 72%]
+tests/test_iot_client_contract.py::test_firmware_error_classification_assumptions PASSED [ 75%]
+tests/test_iot_client_contract.py::test_firmware_connectivity_event PASSED [ 78%]
+tests/test_iot_provisioning.py::test_creates_new_device_and_bound_device_account PASSED [ 81%]
+tests/test_iot_provisioning.py::test_refuses_deleted_or_inactive_device[ESP32-NODE-01-soft-deleted] PASSED [ 83%]
+tests/test_iot_provisioning.py::test_refuses_deleted_or_inactive_device[ESP32-NODE-90-not active] PASSED [ 86%]
+tests/test_iot_provisioning.py::test_existing_active_device_requires_explicit_reuse PASSED [ 89%]
+tests/test_iot_provisioning.py::test_existing_username_and_dry_run_create_nothing PASSED [ 91%]
+tests/test_llm_analysis.py::test_same_message_uid_is_globally_unique PASSED [ 94%]
+tests/test_llm_analysis.py::test_llm_delay_analysis_persists_result PASSED [ 97%]
+tests/test_llm_analysis.py::test_llm_failure_does_not_break_telemetry PASSED [100%]
+
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  D:\university\3_course_1st_semester\AtRK\lab1\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+tests/test_database.py::test_alembic_upgrade_and_downgrade
+tests/test_database.py::test_alembic_upgrade_and_downgrade
+  D:\university\3_course_1st_semester\AtRK\lab1\.venv\Lib\site-packages\alembic\config.py:604: DeprecationWarning: No path_separator found in configuration; falling back to legacy splitting on spaces, commas, and colons for prepend_sys_path.  Consider adding path_separator=os to Alembic config.
+    util.warn_deprecated(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================= 34 passed, 3 skipped, 3 warnings in 21.47s ==================

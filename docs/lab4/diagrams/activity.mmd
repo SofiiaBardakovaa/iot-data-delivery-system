@@ -1,0 +1,65 @@
+%% UML Activity diagram - main workflow of the ESP32 IoT client (Laboratory work No. 4)
+%% Matches src/main.cpp (setup/loop), NetworkManager, DeliveryManager.
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+
+    S((Старт ESP32)):::startEnd --> A1[Збільшити лічильник завантажень<br/>NVS: boot_count, install_id]:::action
+    A1 --> A2[Завантажити конфігурацію з NVS<br/>або заводські значення]:::action
+    A2 --> D0{Конфігурація<br/>валідна?}:::decision
+    D0 -- Ні --> E0[Вивести помилки,<br/>чекати команд config set/save;<br/>доставку вимкнено]:::error
+    D0 -- Так --> A3
+    E0 --> A3[Змонтувати LittleFS,<br/>відновити чергу /q з флеш-пам'яті]:::action
+    A3 --> A4[Ініціалізувати DHT22 GPIO21<br/>та BH1750 I2C SDA17/SCL16]:::action
+    A4 --> A5[Налаштувати GPIO4 INPUT_PULLUP]:::action
+    A5 --> L0
+
+    subgraph LOOP["Основний цикл loop()"]
+        L0[Прочитати GPIO4,<br/>усунути брязкіт контактів]:::action --> D1{Перемикач:<br/>мережа доступна?}:::decision
+        D1 -- Ні --> N0[Вимкнути Wi-Fi радіо,<br/>доставку призупинено]:::action
+        D1 -- Так --> D2{Wi-Fi<br/>підключено?}:::decision
+        D2 -- Ні --> N1[Підключитися до Wi-Fi<br/>тайм-аут 15 с, пауза 5 с]:::action
+        D2 -- Так --> N2[Запустити NTP-синхронізацію]:::action
+        N0 --> M0
+        N1 --> M0
+        N2 --> M0
+
+        M0{Настав час<br/>вимірювання?}:::decision -- Ні --> Q0
+        M0 -- Так --> M1[Зчитати температуру та освітленість]:::action
+        M1 --> D3{Обидва значення<br/>валідні?}:::decision
+        D3 -- Ні --> E1[Записати помилку в журнал,<br/>не зберігати вимірювання]:::error
+        D3 -- Так --> M2[Сформувати повідомлення:<br/>message_uid, collected_at]:::action
+        M2 --> M3[Зберегти у LittleFS /q<br/>атомарний запис tmp→rename]:::action
+        M3 --> D4{Черга<br/>заповнена?}:::decision
+        D4 -- Так --> E2[Попередження: нове вимірювання<br/>відкинуто, старі дані збережено]:::error
+        D4 -- Ні --> Q0
+        E1 --> Q0
+        E2 --> Q0
+
+        Q0{Онлайн, час синхронізовано,<br/>черга не порожня,<br/>пауза backoff минула?}:::decision -- Ні --> C0
+        Q0 -- Так --> T0{Є дійсний<br/>JWT?}:::decision
+        T0 -- Ні --> T1[POST /auth/login<br/>DEVICE-акаунт]:::action
+        T1 --> T2{200 OK?}:::decision
+        T2 -- Ні --> E3[Пауза: backoff або 60 с<br/>при помилці облікових даних]:::error
+        T2 -- Так --> P0
+        T0 -- Так --> P0[Взяти найстаріше повідомлення<br/>з черги]:::action
+        P0 --> P1[POST /telemetry]:::action
+        P1 --> D5{Відповідь<br/>сервера}:::decision
+        D5 -- "201 accepted /<br/>200 duplicate" --> P2[POST /telemetry/id/ack]:::action
+        P2 --> D6{ACK 200?}:::decision
+        D6 -- Так --> P3[Видалити повідомлення<br/>з LittleFS]:::action
+        D6 -- Ні --> R0
+        D5 -- "мережева помилка,<br/>тайм-аут, 5xx" --> R0[failedAttempts+1,<br/>затримка = backoff + jitter,<br/>зберегти лічильник у файлі]:::error
+        D5 -- 401 --> R1[Скинути JWT,<br/>повторний вхід]:::action
+        D5 -- "403/404/409" --> R2[Пауза 60 с,<br/>дані зберігаються]:::error
+        D5 -- "400/422" --> R3[Перемістити у /rej<br/>без видалення]:::error
+        P3 --> C0
+        R0 --> C0
+        R1 --> C0
+        R2 --> C0
+        R3 --> C0
+        E3 --> C0
+        C0[Обробити команди<br/>серійної консолі]:::action --> L0
+    end

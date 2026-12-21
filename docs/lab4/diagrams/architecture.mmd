@@ -1,0 +1,55 @@
+%% Component diagram - software architecture of the ESP32 IoT client
+flowchart LR
+    classDef hw fill:#FFF5D6,stroke:#8A6D1F
+    classDef fw fill:#F4F7FB,stroke:#46627F
+    classDef core fill:#E7F5E9,stroke:#2E7D32
+    classDef ext fill:#FCE8E6,stroke:#B3261E
+
+    subgraph HW["Апаратне забезпечення"]
+        DHT["DHT22<br/>GPIO21"]:::hw
+        BH["BH1750<br/>I2C SDA17/SCL16"]:::hw
+        SWT["Перемикач<br/>GPIO4"]:::hw
+        FLASH[("Flash: NVS +<br/>LittleFS")]:::hw
+    end
+
+    subgraph FW["Прошивка iot-client/src"]
+        MAIN["main.cpp<br/>цикл setup/loop"]:::fw
+        SM["SensorManager"]:::fw
+        NM["NetworkManager<br/>switch + Wi-Fi + NTP"]:::fw
+        STM["StorageManager<br/>LittleFsStore"]:::fw
+        DM["DeliveryManager<br/>Store-and-Forward"]:::fw
+        API["ApiClient<br/>HTTP/HTTPS + JWT"]:::fw
+        CM["ConfigManager<br/>NVS Preferences"]:::fw
+        DEV["DeviceManager<br/>boot id, health, reboot"]:::fw
+        CON["SerialConsole"]:::fw
+    end
+
+    subgraph CORE["Бібліотека lib/iot_core (чистий C++17, unit-тести)"]
+        MQ["MessageQueue"]:::core
+        REC["TelemetryRecord<br/>JSON-кодек"]:::core
+        POL["DeliveryPolicy"]:::core
+        BO["Backoff + jitter"]:::core
+        CFG["DeviceConfig<br/>валідація"]:::core
+        VAL["SensorValidation"]:::core
+        SWL["SwitchDebouncer"]:::core
+    end
+
+    SRV["FastAPI backend<br/>/api/v1"]:::ext
+    PG[("PostgreSQL")]:::ext
+
+    DHT --> SM
+    BH --> SM
+    SWT --> NM
+    MAIN --> SM & NM & DM & CON
+    SM --> VAL
+    NM --> SWL
+    DM --> MQ & POL & BO & API
+    STM --> MQ
+    MQ --> REC
+    STM --> FLASH
+    CM --> FLASH
+    CM --> CFG
+    DEV --> FLASH
+    CON --> CM & DEV & DM
+    API -- "JSON / HTTP" --> SRV
+    SRV --> PG

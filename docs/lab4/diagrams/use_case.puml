@@ -1,0 +1,64 @@
+@startuml use_case_iot_client
+' UML Use Case diagram - IoT client ESP32 (Laboratory work No. 4)
+' Standard UML notation; same content as use_case.mmd.
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+
+actor "Оператор\n(серійна консоль)" as OP
+actor "Адміністратор\nсистеми" as ADM
+actor "Датчики\nDHT22, BH1750" as SENS <<device>>
+actor "Перемикач мережі\n(GPIO4)" as SW <<device>>
+actor "NTP-сервер" as NTP <<system>>
+actor "Сервер FastAPI\n(ЛР №2-3)" as SRV <<system>>
+
+rectangle "IoT-клієнт ESP32" {
+  usecase "Налаштувати параметри клієнта" as UC1
+  usecase "Налаштувати мережеві параметри\n(Wi-Fi, URL сервера)" as UC2
+  usecase "Відновити заводську конфігурацію" as UC3
+  usecase "Переглянути стан пристрою та черги" as UC4
+  usecase "Перезапустити пристрій" as UC5
+  usecase "Діагностувати перемикач" as UC6
+  usecase "Зчитати дані датчиків" as UC7
+  usecase "Валідувати вимірювання" as UC8
+  usecase "Зберегти телеметрію локально\n(LittleFS)" as UC9
+  usecase "Визначити доступність мережі" as UC10
+  usecase "Синхронізувати час" as UC11
+  usecase "Автентифікуватися (JWT)" as UC12
+  usecase "Надіслати телеметрію на сервер" as UC13
+  usecase "Підтвердити доставку (ACK)" as UC14
+  usecase "Повторити невдалу доставку\n(backoff + jitter)" as UC15
+  usecase "Синхронізувати буферизовані\nповідомлення" as UC16
+  usecase "Повідомити про події з'єднання" as UC17
+}
+
+rectangle "Серверна частина" {
+  usecase "Зареєструвати пристрій\nта DEVICE-акаунт" as UC20
+}
+
+OP -- UC1
+OP -- UC3
+OP -- UC4
+OP -- UC5
+OP -- UC6
+UC2 .> UC1 : <<extend>>
+
+SENS -- UC7
+UC7 .> UC8 : <<include>>
+UC7 .> UC9 : <<include>>
+SW -- UC10
+NTP -- UC11
+
+UC16 .> UC13 : <<include>>
+UC13 .> UC12 : <<include>>
+UC13 .> UC14 : <<include>>
+UC15 .> UC13 : <<extend>>
+UC17 .> UC16 : <<extend>>
+UC12 -- SRV
+UC13 -- SRV
+UC14 -- SRV
+UC17 -- SRV
+
+ADM -- UC20
+@enduml

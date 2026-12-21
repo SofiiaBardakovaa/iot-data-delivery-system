@@ -1,0 +1,66 @@
+Verbosity level can be increased via `-v, -vv, or -vvv` option
+Collected 3 tests
+
+Processing test_config_sensors in native environment
+--------------------------------------------------------------------------------
+Building...
+Testing...
+test\test_config_sensors\test_main.cpp:135: test_default_numeric_values_are_valid	[PASSED]
+test\test_config_sensors\test_main.cpp:136: test_missing_or_invalid_values_are_reported	[PASSED]
+test\test_config_sensors\test_main.cpp:137: test_set_and_get_fields_roundtrip_like_nvs	[PASSED]
+test\test_config_sensors\test_main.cpp:138: test_invalid_field_input_is_refused	[PASSED]
+test\test_config_sensors\test_main.cpp:139: test_secrets_are_masked_for_display	[PASSED]
+test\test_config_sensors\test_main.cpp:140: test_sensor_values_are_validated	[PASSED]
+test\test_config_sensors\test_main.cpp:141: test_rounding_for_json	[PASSED]
+test\test_config_sensors\test_main.cpp:142: test_switch_initial_state_is_taken_immediately	[PASSED]
+test\test_config_sensors\test_main.cpp:143: test_switch_bounce_is_filtered	[PASSED]
+test\test_config_sensors\test_main.cpp:144: test_switch_works_across_millis_overflow	[PASSED]
+test\test_config_sensors\test_main.cpp:145: test_switch_interpretation_is_configurable	[PASSED]
+------------ native:test_config_sensors [PASSED] Took 2.46 seconds ------------
+
+Processing test_delivery_logic in native environment
+--------------------------------------------------------------------------------
+Building...
+Testing...
+test\test_delivery_logic\test_main.cpp:109: test_backoff_ceiling_grows_exponentially_and_saturates	[PASSED]
+test\test_delivery_logic\test_main.cpp:110: test_backoff_jitter_stays_within_half_and_full_ceiling	[PASSED]
+test\test_delivery_logic\test_main.cpp:111: test_backoff_jitter_differs_for_different_random_values	[PASSED]
+test\test_delivery_logic\test_main.cpp:112: test_submit_201_accepted_releases_message	[PASSED]
+test\test_delivery_logic\test_main.cpp:113: test_submit_200_duplicate_releases_message	[PASSED]
+test\test_delivery_logic\test_main.cpp:114: test_submit_success_without_valid_body_is_not_trusted	[PASSED]
+test\test_delivery_logic\test_main.cpp:115: test_submit_network_errors_and_5xx_are_transient	[PASSED]
+test\test_delivery_logic\test_main.cpp:116: test_submit_auth_and_configuration_errors_keep_data	[PASSED]
+test\test_delivery_logic\test_main.cpp:117: test_submit_validation_errors_are_permanent	[PASSED]
+test\test_delivery_logic\test_main.cpp:118: test_ack_classification	[PASSED]
+test\test_delivery_logic\test_main.cpp:119: test_iso8601_formatting	[PASSED]
+test\test_delivery_logic\test_main.cpp:120: test_clock_plausibility_rejects_unsynchronized_time	[PASSED]
+------------ native:test_delivery_logic [PASSED] Took 2.36 seconds ------------
+
+Processing test_store_and_forward in native environment
+--------------------------------------------------------------------------------
+Building...
+Testing...
+test\test_store_and_forward\test_main.cpp:291: test_message_uid_format_matches_backend_pattern	[PASSED]
+test\test_store_and_forward\test_main.cpp:292: test_record_roundtrip_preserves_all_fields	[PASSED]
+test\test_store_and_forward\test_main.cpp:293: test_corrupted_records_are_detected	[PASSED]
+test\test_store_and_forward\test_main.cpp:294: test_telemetry_payload_matches_backend_schema	[PASSED]
+test\test_store_and_forward\test_main.cpp:295: test_retry_payload_keeps_uid_and_reports_backoff	[PASSED]
+test\test_store_and_forward\test_main.cpp:296: test_parse_backend_responses	[PASSED]
+test\test_store_and_forward\test_main.cpp:297: test_event_payload	[PASSED]
+test\test_store_and_forward\test_main.cpp:298: test_queue_is_fifo_and_removes_only_confirmed_messages	[PASSED]
+test\test_store_and_forward\test_main.cpp:299: test_queue_survives_reboot_and_keeps_uid_and_attempts	[PASSED]
+test\test_store_and_forward\test_main.cpp:300: test_queue_capacity_never_overwrites_old_data	[PASSED]
+test\test_store_and_forward\test_main.cpp:301: test_queue_reports_storage_errors	[PASSED]
+test\test_store_and_forward\test_main.cpp:302: test_corrupted_record_is_quarantined_not_deleted	[PASSED]
+test\test_store_and_forward\test_main.cpp:303: test_interrupted_atomic_write_is_recovered	[PASSED]
+test\test_store_and_forward\test_main.cpp:304: test_permanently_rejected_record_moves_to_rej	[PASSED]
+test\test_store_and_forward\test_main.cpp:305: test_timestamps_are_resolved_from_uptime_of_same_boot	[PASSED]
+----------- native:test_store_and_forward [PASSED] Took 2.37 seconds -----------
+
+=================================== SUMMARY ===================================
+Environment    Test                    Status    Duration
+-------------  ----------------------  --------  ------------
+native         test_config_sensors     PASSED    00:00:02.458
+native         test_delivery_logic     PASSED    00:00:02.356
+native         test_store_and_forward  PASSED    00:00:02.369
+================= 38 test cases: 38 succeeded in 00:00:07.183 =================

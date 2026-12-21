@@ -1,0 +1,67 @@
+%% UML Use Case diagram - IoT client ESP32 (Laboratory work No. 4)
+%% Mermaid has no native use-case notation: actors are drawn as person nodes,
+%% use cases as ellipse-like stadium nodes, system boundaries as subgraphs.
+%% PlantUML version with standard UML notation: use_case.puml
+flowchart LR
+    classDef actor fill:#FFFFFF,stroke:#333,stroke-width:1px,font-weight:bold
+    classDef uc fill:#F4F7FB,stroke:#46627F,stroke-width:1px
+    classDef ext fill:#FFF5D6,stroke:#8A6D1F,stroke-width:1px
+
+    OP["👤 Оператор<br/>(серійна консоль)"]:::actor
+    ADM["👤 Адміністратор<br/>системи"]:::actor
+    SENS["⚙ Датчики<br/>DHT22, BH1750"]:::actor
+    SW["⚙ Перемикач мережі<br/>(GPIO4)"]:::actor
+    SRV["🖥 Сервер FastAPI<br/>(ЛР №2–3)"]:::actor
+    NTP["🕑 NTP-сервер"]:::actor
+
+    subgraph CLIENT["Система: IoT-клієнт ESP32"]
+        direction TB
+        UC1(["Налаштувати параметри клієнта"]):::uc
+        UC2(["Налаштувати мережеві параметри<br/>(Wi-Fi, URL сервера)"]):::uc
+        UC3(["Відновити заводську конфігурацію"]):::uc
+        UC4(["Переглянути стан пристрою<br/>та черги"]):::uc
+        UC5(["Перезапустити пристрій"]):::uc
+        UC6(["Діагностувати перемикач"]):::uc
+        UC7(["Зчитати дані датчиків"]):::uc
+        UC8(["Валідувати вимірювання"]):::uc
+        UC9(["Зберегти телеметрію локально<br/>(LittleFS)"]):::uc
+        UC10(["Визначити доступність мережі"]):::uc
+        UC11(["Синхронізувати час"]):::uc
+        UC12(["Автентифікуватися (JWT)"]):::uc
+        UC13(["Надіслати телеметрію на сервер"]):::uc
+        UC14(["Підтвердити доставку (ACK)"]):::uc
+        UC15(["Повторити невдалу доставку<br/>(backoff + jitter)"]):::ext
+        UC16(["Синхронізувати буферизовані<br/>повідомлення"]):::uc
+        UC17(["Повідомити про події з'єднання"]):::ext
+    end
+
+    subgraph BACKEND["Система: серверна частина"]
+        UC20(["Зареєструвати пристрій<br/>та DEVICE-акаунт"]):::uc
+    end
+
+    OP --- UC1
+    OP --- UC3
+    OP --- UC4
+    OP --- UC5
+    OP --- UC6
+    UC2 -. "«extend»" .-> UC1
+
+    SENS --- UC7
+    UC7 -. "«include»" .-> UC8
+    UC7 -. "«include»" .-> UC9
+
+    SW --- UC10
+    NTP --- UC11
+
+    UC16 -. "«include»" .-> UC13
+    UC13 -. "«include»" .-> UC12
+    UC13 -. "«include»" .-> UC14
+    UC15 -. "«extend»" .-> UC13
+    UC17 -. "«extend»" .-> UC16
+    UC13 --- SRV
+    UC12 --- SRV
+    UC14 --- SRV
+    UC17 --- SRV
+    UC10 -. "умова" .-> UC16
+
+    ADM --- UC20
