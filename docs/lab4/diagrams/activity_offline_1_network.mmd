@@ -1,0 +1,28 @@
+%% Activity diagram 2, part 1 of 4 (PDF layout): NetworkManager (switch, Wi-Fi, NTP).
+%% Same content as activity_offline.mmd (the full diagram); connectors N, F, D join the parts.
+%%{init: {"flowchart": {"rankSpacing": 22, "nodeSpacing": 22, "padding": 6}}}%%
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef fork fill:#333,stroke:#333,color:#fff
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    S((Мережа доступна,<br/>черга порожня)):::startEnd --> N0
+    NIN((N)):::conn --> N0
+    NI[N: повернення з частин 2–4]:::action -.- NIN
+        N0[Прочитати GPIO4,<br/>усунути брязкіт 50 мс]:::action --> D1{Перемикач:<br/>мережа доступна?}:::decision
+        D1 -- "Ні: перемикач<br/>«недоступна»" --> N1[Wi-Fi disconnect, радіо OFF;<br/>подія disconnected у RAM]:::error
+        D1 -- Так --> D2{Wi-Fi стан}:::decision
+        D2 -- "Connected, але<br/>AP недоступна" --> N2[Connection lost:<br/>подія disconnected у RAM,<br/>повтор через 5 с]:::error
+        D2 -- "Не підключено" --> N3[WiFi.begin з конфігурації;<br/>тайм-аут 15 с → пауза 5 с]:::action
+        N3 --> D9{Підключено?}:::decision
+        D9 -- Ні --> N3
+        D9 -- Так --> N4[Подія connected у RAM;<br/>перше підключення →<br/>configTime NTP UTC]:::action
+    N1 --> FOUT((F))
+    N2 --> FOUT
+    FOUT:::conn -.- FN[F → частина 2:<br/>мережа недоступна]:::action
+    D2 -- Connected --> DOUT((D))
+    N4 --> DOUT
+    DOUT:::conn -.- DN[D → частина 3:<br/>мережа доступна]:::action

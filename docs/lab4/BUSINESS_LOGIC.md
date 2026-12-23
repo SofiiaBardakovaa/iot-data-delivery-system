@@ -1,6 +1,6 @@
 # Бізнес-логіка IoT-клієнта
 
-Діаграма діяльності: [diagrams/activity.mmd](diagrams/activity.mmd) ([PNG](diagrams/activity.png)).
+Діаграми діяльності: [diagrams/activity.mmd](diagrams/activity.mmd) ([PNG](diagrams/activity.png)) — збір і пряма доставка; [diagrams/activity_offline.mmd](diagrams/activity_offline.mmd) ([PNG](diagrams/activity_offline.png)) — переривання мережі, буферизація і відновлення. Діаграма послідовності: [diagrams/sequence_direct_delivery.mmd](diagrams/sequence_direct_delivery.mmd) ([PNG](diagrams/sequence_direct_delivery.png)).
 
 ## 1. Збір та обробка даних датчиків
 

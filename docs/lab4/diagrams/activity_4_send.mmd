@@ -1,0 +1,31 @@
+%% Activity diagram 1, part 4 of 5 (PDF layout): POST /telemetry, ACK and server response handling.
+%% Same content as activity.mmd (the full diagram); connectors P, B join the parts.
+%%{init: {"flowchart": {"rankSpacing": 22, "nodeSpacing": 22, "padding": 6}}}%%
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef fork fill:#333,stroke:#333,color:#fff
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    PIN((P)):::conn --> P0[Взяти найстаріше повідомлення,<br/>POST /telemetry]:::action
+    P0 --> D5{Відповідь<br/>сервера}:::decision
+    D5 -- "201 accepted /<br/>200 duplicate" --> D7{ack_enabled?}:::decision
+    D7 -- Так --> P2[POST /telemetry/id/ack]:::action
+    P2 --> D6{ACK 200?}:::decision
+    D6 -- Так --> P3[Видалити повідомлення<br/>з LittleFS, пауза 200 мс]:::action
+    D7 -- Ні --> P3
+    D6 -- "Ні: мережа / 5xx" --> R0
+    D6 -- "Ні: 401" --> R1
+    D6 -- "Ні: 403/404/409" --> R2
+    D5 -- "мережа, тайм-аут,<br/>408/429/5xx" --> R0[attempt+1, backoff + jitter;<br/>лічильник у файлі,<br/>message_uid той самий]:::error
+    D5 -- 401 --> R1[Скинути JWT → повторний<br/>вхід; 3 × 401 поспіль<br/>→ пауза 60 с]:::action
+    D5 -- "403/404/409,<br/>інші 4xx" --> R2[Пауза 60 с,<br/>дані збережено]:::error
+    D5 -- "400/422" --> R3[Перемістити у /rej,<br/>не видаляти]:::error
+    P3 --> BOUT
+    R0 --> BOUT
+    R1 --> BOUT
+    R2 --> BOUT
+    R3 --> BOUT
+    BOUT((B)):::conn -.- BN[B → частина 5:<br/>команди консолі]:::action

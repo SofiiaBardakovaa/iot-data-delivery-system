@@ -1,0 +1,22 @@
+%% Sequence diagram, part 3 of 5 (PDF layout): response to POST /telemetry - new record or duplicate
+%% (messages 17-20). Same content as sequence_direct_delivery.mmd (master).
+sequenceDiagram
+    box ESP32 IoT-клієнт
+        participant FW as Прошивка ESP32<br/>(DeliveryManager,<br/>ApiClient)
+        participant LFS as LittleFS<br/>(черга /q)
+    end
+    participant WIFI as Wi-Fi<br/>(точка доступу)
+    participant API as Backend API<br/>FastAPI /api/v1
+    participant DB as PostgreSQL
+    autonumber 17
+
+    loop Продовження циклу з частини 2 (та сама ітерація, відповідь на крок 14)
+        alt Новий message_uid
+            API->>DB: INSERT telemetry_messages (delivery_status = received)<br/>INSERT delivery_attempts (accepted)<br/>UPDATE devices.last_seen_at
+            API-->>FW: 201 {status: accepted, telemetry.id}
+        else message_uid уже збережено (повтор після втраченої відповіді)
+            API->>DB: INSERT delivery_attempts (duplicate), новий запис НЕ створюється
+            API-->>FW: 200 {status: duplicate, is_duplicate: true, той самий telemetry.id}
+        end
+        Note over FW,DB: Інші варіанти цього ж alt (помилки) — частина 4, ACK — частина 5
+    end

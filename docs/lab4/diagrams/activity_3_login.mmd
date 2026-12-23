@@ -1,0 +1,29 @@
+%% Activity diagram 1, part 3 of 5 (PDF layout): delivery preconditions, login and events.
+%% Same content as activity.mmd (the full diagram); connectors A, P, B join the parts.
+%%{init: {"flowchart": {"rankSpacing": 22, "nodeSpacing": 22, "padding": 6}}}%%
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef fork fill:#333,stroke:#333,color:#fff
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    AIN((A)):::conn --> G0
+    G0{Конфігурація валідна,<br/>мережа online,<br/>час UTC синхронізовано?}:::decision -- Ні --> BOUT
+    G0 -- Так --> G1{Пауза backoff /<br/>60 с ще триває?}:::decision
+    G1 -- Так --> BOUT
+    G1 -- Ні --> T0{Є дійсний JWT?}:::decision
+    T0 -- Ні --> T1[POST /auth/login<br/>DEVICE-акаунт]:::action
+    T1 --> T2{200 OK?}:::decision
+    T2 -- "Ні: 401/403/422" --> E3[Пауза 60 с,<br/>дані збережено]:::error
+    T2 -- "Ні: мережа / 5xx" --> E4[Повтор входу через<br/>backoff + jitter]:::error
+    T2 -- Так --> V0
+    T0 -- Так --> V0[Надіслати накопичені події<br/>connected/disconnected<br/>best effort]:::action
+    V0 --> Q1{Черга<br/>порожня?}:::decision
+    Q1 -- Так --> BOUT
+    Q1 -- Ні --> POUT((P)):::conn
+    POUT -.- PN[P → частина 4:<br/>надсилання повідомлення]:::action
+    E3 --> BOUT
+    E4 --> BOUT
+    BOUT((B)):::conn -.- BN[B → частина 5:<br/>команди консолі]:::action

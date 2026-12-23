@@ -1,0 +1,26 @@
+%% Sequence diagram, part 4 of 5 (PDF layout): response to POST /telemetry - error variants of the same alt
+%% (messages 21-25). Same content as sequence_direct_delivery.mmd (master).
+sequenceDiagram
+    box ESP32 IoT-клієнт
+        participant FW as Прошивка ESP32<br/>(DeliveryManager,<br/>ApiClient)
+        participant LFS as LittleFS<br/>(черга /q)
+    end
+    participant WIFI as Wi-Fi<br/>(точка доступу)
+    participant API as Backend API<br/>FastAPI /api/v1
+    participant DB as PostgreSQL
+    autonumber 21
+
+    loop Продовження циклу (та сама ітерація, відповідь на крок 14)
+        alt Продовження alt з частини 3: мережева помилка, тайм-аут або 5xx
+            API--xFW: немає відповіді / 5xx
+            FW->>LFS: update: attempt+1, retry_delay (той самий message_uid)
+            Note over FW: Пауза = експоненційний backoff + jitter, далі повтор
+        else 401 Unauthorized
+            API-->>FW: 401
+            Note over FW: Скинути JWT, повторний POST /auth/login
+        else 400 / 422 (невалідні дані)
+            API-->>FW: 4xx {error}
+            FW->>LFS: Перемістити у /rej (не видаляти)
+        end
+        Note over FW,DB: Продовження — частина 5: ACK для відповідей 201 / 200 (з кроку 26)
+    end

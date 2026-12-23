@@ -1,0 +1,21 @@
+%% Sequence diagram, part 5 of 5 (PDF layout): acknowledgement and local deletion (messages 26-30),
+%% end of the same loop iteration. Same content as sequence_direct_delivery.mmd (master).
+sequenceDiagram
+    box ESP32 IoT-клієнт
+        participant FW as Прошивка ESP32<br/>(DeliveryManager,<br/>ApiClient)
+        participant LFS as LittleFS<br/>(черга /q)
+    end
+    participant WIFI as Wi-Fi<br/>(точка доступу)
+    participant API as Backend API<br/>FastAPI /api/v1
+    participant DB as PostgreSQL
+    autonumber 26
+
+    loop Продовження циклу з частин 3–4 (та сама ітерація)
+        opt Відповідь 201 або 200 (ack_enabled = true)
+            FW->>API: POST /telemetry/{id}/ack {note}
+            API->>DB: UPDATE telemetry_messages SET delivery_status = acknowledged,<br/>acknowledged_at, INSERT delivery_attempts (acknowledged)<br/>(повторний ACK лише повертає already_acknowledged = true)
+            API-->>FW: 200 {already_acknowledged: false/true}
+            FW->>LFS: remove(key) — лише після підтвердження сервера
+            LFS-->>FW: OK, queue = N−1
+        end
+    end

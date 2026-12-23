@@ -1,0 +1,23 @@
+%% Activity diagram 2, part 2 of 4 (PDF layout): local buffering while the network is unavailable.
+%% Same content as activity_offline.mmd (the full diagram); connectors F, N join the parts.
+%%{init: {"flowchart": {"rankSpacing": 22, "nodeSpacing": 22, "padding": 6}}}%%
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef fork fill:#333,stroke:#333,color:#fff
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    FIN((F)):::conn --> OFF
+        OFF[[Стан: мережа недоступна,<br/>DELIVERY Paused]]:::fork --> B0[За таймером:<br/>виміряти, валідувати]:::action
+        B0 --> B1{Годинник UTC<br/>синхронізовано в цьому<br/>завантаженні?}:::decision
+        B1 -- Так --> B2[collected_at =<br/>поточний UTC]:::action
+        B1 -- Ні --> B3[collected_at = pending-NTP,<br/>зберегти boot_id і uptime]:::action
+        B2 --> B4[Записати у LittleFS /q,<br/>queue = N+1, network=offline]:::action
+        B3 --> B4
+        B4 --> B5{Скидання живлення<br/>або reboot?}:::decision
+        B5 -- Так --> B6[Старт: LittleFS змонтовано,<br/>Recovered N pending messages;<br/>boot_count+1, ті самі message_uid]:::action
+    B5 -- Ні --> NOUT((N))
+    B6 --> NOUT
+    NOUT:::conn -.- NN[N → частина 1:<br/>NetworkManager]:::action

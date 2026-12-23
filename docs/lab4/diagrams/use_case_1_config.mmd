@@ -1,0 +1,33 @@
+%% Use Case diagram, part 1 of 4 (PDF layout): configuration and maintenance (serial console).
+%% Same content as use_case.mmd (master). UC22 "sync" (extends UC16) is shown in part 3.
+flowchart LR
+    classDef actor fill:#FFFFFF,stroke:#333,stroke-width:1px,font-weight:bold
+    classDef uc fill:#F4F7FB,stroke:#46627F,stroke-width:1px
+    classDef ext fill:#FFF5D6,stroke:#8A6D1F,stroke-width:1px
+    classDef planned fill:#F2F2F2,stroke:#9E9E9E,stroke-width:1px,stroke-dasharray:5 4,color:#757575
+    classDef note fill:#FFFFFF,stroke:#1F3A5F,stroke-width:1px,stroke-dasharray:3 3
+
+    OP["👤 Оператор пристрою<br/>(серійна консоль)"]:::actor
+    subgraph CLIENT["Система: IoT-клієнт ESP32 — налаштування та обслуговування"]
+        direction TB
+        UC1(["Налаштувати параметри пристрою<br/>config set / validate / save / discard"]):::uc
+        UC2(["Налаштувати мережеві параметри<br/>Wi-Fi SSID і пароль, URL сервера, NTP"]):::ext
+        UC3(["Відновити заводські налаштування<br/>config reset"]):::uc
+        UC5(["Перезапустити пристрій<br/>reboot"]):::uc
+        UC13(["Відновити чергу з LittleFS<br/>після старту"]):::uc
+        UC4(["Переглянути стан пристрою,<br/>датчиків і черги"]):::uc
+        UC6(["Діагностувати перемикач<br/>diag switch"]):::uc
+        UC7(["Імітувати збій датчика<br/>sim sensor"]):::uc
+    end
+    CONT["Продовження: оператор також ініціює<br/>«Запустити доставку негайно (sync)» — частина 3"]:::note
+
+    OP --- UC1
+    OP --- UC3
+    OP --- UC5
+    OP --- UC4
+    OP --- UC6
+    OP --- UC7
+    UC2 -. "«extend»" .-> UC1
+    UC3 -. "«include»" .-> UC5
+    UC5 -. "«include»" .-> UC13
+    OP -.- CONT

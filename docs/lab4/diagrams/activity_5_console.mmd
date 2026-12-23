@@ -1,0 +1,27 @@
+%% Activity diagram 1, part 5 of 5 (PDF layout): serial console commands (configuration, reset, reboot).
+%% Same content as activity.mmd (the full diagram); connectors B, C join the parts.
+%%{init: {"flowchart": {"rankSpacing": 22, "nodeSpacing": 22, "padding": 6}}}%%
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    BIN((B)):::conn --> C0
+    C0{Є команда<br/>серійної консолі?}:::decision -- Ні --> COUT
+    C0 -- Так --> K0{Команда}:::decision
+    K0 -- "config set / discard" --> K1[Змінити значення в RAM /<br/>перечитати з NVS]:::action
+    K0 -- "config save" --> K2{Валідація<br/>пройдена?}:::decision
+    K2 -- Ні --> K3[config not saved: помилки]:::error
+    K2 -- Так --> K4[Записати в NVS, скинути JWT,<br/>перепідключити Wi-Fi з новими параметрами]:::action
+    K0 -- "config reset" --> K5[Очистити NVS iotcfg, заводські значення<br/>чергу і install_id НЕ змінено]:::action
+    K0 -- "reboot" --> K6[ESP.restart: черга лишається у LittleFS]:::action
+    K5 --> K6
+    K0 -- "status, queue, sensors,<br/>sync, diag, sim" --> K7[Виконати сервісну команду]:::action
+    K1 --> COUT
+    K3 --> COUT
+    K4 --> COUT
+    K7 --> COUT
+    COUT((C)):::conn -.- N1[C → частина 2: наступна<br/>ітерація loop, NetworkManager.loop]:::action
+    K6 --> S((Старт / скидання ESP32<br/>частина 1)):::startEnd

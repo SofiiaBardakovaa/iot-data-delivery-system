@@ -1,0 +1,33 @@
+%% Use Case diagram, part 3 of 4 (PDF layout): delivery of buffered messages to the server.
+%% Same content as use_case.mmd (master).
+flowchart LR
+    classDef actor fill:#FFFFFF,stroke:#333,stroke-width:1px,font-weight:bold
+    classDef uc fill:#F4F7FB,stroke:#46627F,stroke-width:1px
+    classDef ext fill:#FFF5D6,stroke:#8A6D1F,stroke-width:1px
+    classDef planned fill:#F2F2F2,stroke:#9E9E9E,stroke-width:1px,stroke-dasharray:5 4,color:#757575
+    classDef note fill:#FFFFFF,stroke:#1F3A5F,stroke-width:1px,stroke-dasharray:3 3
+
+    OP["👤 Оператор пристрою<br/>(з частини 1)"]:::actor
+    subgraph CLIENT["Система: IoT-клієнт ESP32 — доставка даних"]
+        direction TB
+        UC22(["Запустити доставку негайно<br/>sync"]):::ext
+        UC20(["Повторити невдалу доставку<br/>(backoff + jitter)"]):::ext
+        UC21(["Надіслати події з'єднання<br/>і синхронізації"]):::ext
+        UC16(["Доставити буферизовані<br/>повідомлення"]):::uc
+        UC17(["Автентифікуватися<br/>(DEVICE-акаунт, JWT)"]):::uc
+        UC18(["Надіслати телеметрію<br/>POST /telemetry"]):::uc
+        UC19(["Підтвердити доставку<br/>POST /telemetry/{id}/ack"]):::uc
+    end
+    SRV["🖥 Сервер FastAPI<br/>(ЛР №2–3)"]:::actor
+
+    OP --- UC22
+    UC22 -. "«extend»" .-> UC16
+    UC20 -. "«extend»" .-> UC16
+    UC21 -. "«extend»" .-> UC16
+    UC16 -. "«include»" .-> UC17
+    UC16 -. "«include»" .-> UC18
+    UC16 -. "«include»" .-> UC19
+    UC17 --- SRV
+    UC18 --- SRV
+    UC19 --- SRV
+    UC21 --- SRV

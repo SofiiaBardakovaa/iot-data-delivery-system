@@ -1,0 +1,68 @@
+%% UML Activity diagram 2 - network interruption, local buffering, reconnection and delivery
+%% of the buffered messages (Laboratory work No. 4).
+%% Matches NetworkManager::loop/updateSwitch/goOffline/startConnect, main.cpp measureAndStore,
+%% MessageQueue::resolveTimestamps, StorageManager::begin and DeliveryManager::loop/deliverOldest.
+%% The network outage is simulated with the switch on GPIO4 (or happens when the access point is lost).
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef fork fill:#333,stroke:#333,color:#fff
+
+    S((Мережа доступна,<br/>черга порожня)):::startEnd --> N0
+
+    subgraph NET["Розділ: NetworkManager (кожні 10 мс)"]
+        N0[Прочитати GPIO4,<br/>усунути брязкіт 50 мс]:::action --> D1{Перемикач:<br/>мережа доступна?}:::decision
+        D1 -- "Ні: перемикач<br/>«недоступна»" --> N1[Wi-Fi disconnect, радіо OFF;<br/>подію disconnected записати в RAM]:::error
+        D1 -- Так --> D2{Wi-Fi стан}:::decision
+        D2 -- "Connected, але AP<br/>недоступна" --> N2[Connection lost: подію disconnected<br/>у RAM, повтор через 5 с]:::error
+        D2 -- "Не підключено" --> N3[WiFi.begin SSID з конфігурації;<br/>тайм-аут 15 с → пауза 5 с → повтор]:::action
+        N3 --> D9{Підключено?}:::decision
+        D9 -- Ні --> N3
+        D9 -- Так --> N4[Подія connected у RAM;<br/>перше підключення → configTime NTP UTC]:::action
+        D2 -- Connected --> ON
+    end
+
+    N1 --> OFF
+    N2 --> OFF
+    N4 --> ON
+
+    subgraph BUF["Розділ: локальна буферизація (вимірювання не зупиняються)"]
+        OFF[[Стан: мережа недоступна,<br/>DELIVERY Paused]]:::fork --> B0[За таймером: виміряти, валідувати]:::action
+        B0 --> B1{Годинник UTC<br/>вже синхронізовано<br/>в цьому завантаженні?}:::decision
+        B1 -- Так --> B2[collected_at = поточний UTC]:::action
+        B1 -- Ні --> B3[collected_at = pending-NTP,<br/>зберегти boot_id і uptime]:::action
+        B2 --> B4[Записати у LittleFS /q,<br/>queue = N+1, network=offline]:::action
+        B3 --> B4
+        B4 --> B5{Скидання живлення<br/>або reboot?}:::decision
+        B5 -- Ні --> N0
+        B5 -- Так --> B6[Старт: LittleFS змонтовано,<br/>Recovered N pending messages;<br/>boot_count+1, ті самі message_uid]:::action
+        B6 --> N0
+    end
+
+    subgraph DLV["Розділ: DeliveryManager після відновлення"]
+        ON[[Стан: мережа доступна]]:::fork --> R0[Network available, N waiting;<br/>скинути таймер backoff]:::action
+        R0 --> R1{Час UTC<br/>синхронізовано?}:::decision
+        R1 -- Ні --> R2[Waiting for NTP:<br/>нічого не надсилати]:::error
+        R2 --> N0
+        R1 -- Так --> R3{Є записи з<br/>pending-NTP?}:::decision
+        R3 -- Так --> R4{Запис з поточного<br/>завантаження?}:::decision
+        R4 -- Так --> R5[collected_at = now − uptime різниця]:::action
+        R4 -- Ні --> R6[Час невідомий → /rej,<br/>не вигадувати]:::error
+        R5 --> R7
+        R6 --> R7
+        R3 -- Ні --> R7[Вхід POST /auth/login за потреби]:::action
+        R7 --> R8[Надіслати події connected / disconnected<br/>з відновленим часом — best effort]:::action
+        R8 --> R9{Повідомлень у<br/>черзі більше 1?}:::decision
+        R9 -- Так --> R10[Synchronizing N;<br/>подія synchronization_started]:::action
+        R9 -- Ні --> R11
+        R10 --> R11[Надіслати найстаріше:<br/>POST /telemetry → ACK → видалити;<br/>пауза 200 мс]:::action
+        R11 --> D10{Успіх?}:::decision
+        D10 -- "Ні: тимчасова помилка" --> R12[backoff + jitter, той самий message_uid,<br/>запис лишається у /q]:::error
+        R12 --> N0
+        D10 -- Так --> D11{Черга<br/>порожня?}:::decision
+        D11 -- Ні --> N0
+        D11 -- Так --> R13[Якщо був synchronization_started:<br/>Queue drained: N delivered,<br/>подія synchronization_completed]:::action
+        R13 --> E((Усі буферизовані дані<br/>на сервері)):::startEnd
+    end

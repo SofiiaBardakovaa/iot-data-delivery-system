@@ -1,67 +1,88 @@
 %% UML Use Case diagram - IoT client ESP32 (Laboratory work No. 4)
-%% Mermaid has no native use-case notation: actors are drawn as person nodes,
-%% use cases as ellipse-like stadium nodes, system boundaries as subgraphs.
-%% PlantUML version with standard UML notation: use_case.puml
+%% Every use case corresponds to existing firmware code (iot-client/src, lib/iot_core):
+%%   console commands -> src/serial_console.cpp, measurements -> src/main.cpp + SensorManager,
+%%   network -> NetworkManager, delivery -> DeliveryManager + ApiClient, storage -> StorageManager.
+%% Mermaid has no native use-case notation: actors are drawn as person nodes, use cases as
+%% stadium nodes, system boundaries as subgraphs. Standard UML notation: use_case.puml.
+%% Dashed grey elements = planned extension (Android BLE Data Mule), NOT part of Lab 4.
 flowchart LR
     classDef actor fill:#FFFFFF,stroke:#333,stroke-width:1px,font-weight:bold
     classDef uc fill:#F4F7FB,stroke:#46627F,stroke-width:1px
     classDef ext fill:#FFF5D6,stroke:#8A6D1F,stroke-width:1px
+    classDef planned fill:#F2F2F2,stroke:#9E9E9E,stroke-width:1px,stroke-dasharray:5 4,color:#757575
 
-    OP["👤 Оператор<br/>(серійна консоль)"]:::actor
-    ADM["👤 Адміністратор<br/>системи"]:::actor
+    OP["👤 Оператор пристрою<br/>(серійна консоль)"]:::actor
+    TMR["⏱ Таймер вимірювань<br/>(interval_ms)"]:::actor
     SENS["⚙ Датчики<br/>DHT22, BH1750"]:::actor
     SW["⚙ Перемикач мережі<br/>(GPIO4)"]:::actor
-    SRV["🖥 Сервер FastAPI<br/>(ЛР №2–3)"]:::actor
-    NTP["🕑 NTP-сервер"]:::actor
+    ADM["👤 Адміністратор<br/>системи"]:::actor
 
     subgraph CLIENT["Система: IoT-клієнт ESP32"]
         direction TB
-        UC1(["Налаштувати параметри клієнта"]):::uc
-        UC2(["Налаштувати мережеві параметри<br/>(Wi-Fi, URL сервера)"]):::uc
-        UC3(["Відновити заводську конфігурацію"]):::uc
-        UC4(["Переглянути стан пристрою<br/>та черги"]):::uc
-        UC5(["Перезапустити пристрій"]):::uc
-        UC6(["Діагностувати перемикач"]):::uc
-        UC7(["Зчитати дані датчиків"]):::uc
-        UC8(["Валідувати вимірювання"]):::uc
-        UC9(["Зберегти телеметрію локально<br/>(LittleFS)"]):::uc
-        UC10(["Визначити доступність мережі"]):::uc
-        UC11(["Синхронізувати час"]):::uc
-        UC12(["Автентифікуватися (JWT)"]):::uc
-        UC13(["Надіслати телеметрію на сервер"]):::uc
-        UC14(["Підтвердити доставку (ACK)"]):::uc
-        UC15(["Повторити невдалу доставку<br/>(backoff + jitter)"]):::ext
-        UC16(["Синхронізувати буферизовані<br/>повідомлення"]):::uc
-        UC17(["Повідомити про події з'єднання"]):::ext
+        UC1(["Налаштувати параметри пристрою<br/>config set / validate / save / discard"]):::uc
+        UC2(["Налаштувати мережеві параметри<br/>Wi-Fi SSID і пароль, URL сервера, NTP"]):::ext
+        UC3(["Відновити заводські налаштування<br/>config reset"]):::uc
+        UC5(["Перезапустити пристрій<br/>reboot"]):::uc
+        UC13(["Відновити чергу з LittleFS<br/>після старту"]):::uc
+        UC4(["Переглянути стан пристрою,<br/>датчиків і черги"]):::uc
+        UC6(["Діагностувати перемикач<br/>diag switch"]):::uc
+        UC7(["Імітувати збій датчика<br/>sim sensor"]):::uc
+        UC22(["Запустити доставку негайно<br/>sync"]):::ext
+        UC10(["Виконати вимірювання"]):::uc
+        UC11(["Валідувати показники"]):::uc
+        UC12(["Зберегти телеметрію локально<br/>(LittleFS, черга /q)"]):::uc
+        UC14(["Керувати підключенням до мережі<br/>(перемикач + Wi-Fi)"]):::uc
+        UC15(["Синхронізувати час (UTC)"]):::uc
+        UC16(["Доставити буферизовані<br/>повідомлення"]):::uc
+        UC17(["Автентифікуватися<br/>(DEVICE-акаунт, JWT)"]):::uc
+        UC18(["Надіслати телеметрію<br/>POST /telemetry"]):::uc
+        UC19(["Підтвердити доставку<br/>POST /telemetry/{id}/ack"]):::uc
+        UC20(["Повторити невдалу доставку<br/>(backoff + jitter)"]):::ext
+        UC21(["Надіслати події з'єднання<br/>і синхронізації"]):::ext
     end
 
     subgraph BACKEND["Система: серверна частина"]
-        UC20(["Зареєструвати пристрій<br/>та DEVICE-акаунт"]):::uc
+        UC30(["Зареєструвати пристрій<br/>та DEVICE-акаунт"]):::uc
     end
+
+    subgraph FUTURE["Планується (поза ЛР4)"]
+        AND["📱 Android BLE Data Mule"]:::planned
+        UC40(["Передати буфер через BLE"]):::planned
+    end
+
+    NTP["🕑 NTP-сервер"]:::actor
+    SRV["🖥 Сервер FastAPI<br/>(ЛР №2–3)"]:::actor
 
     OP --- UC1
     OP --- UC3
-    OP --- UC4
     OP --- UC5
+    OP --- UC4
     OP --- UC6
+    OP --- UC7
+    OP --- UC22
     UC2 -. "«extend»" .-> UC1
+    UC3 -. "«include»" .-> UC5
+    UC5 -. "«include»" .-> UC13
 
-    SENS --- UC7
-    UC7 -. "«include»" .-> UC8
-    UC7 -. "«include»" .-> UC9
+    TMR --- UC10
+    SENS --- UC10
+    UC10 -. "«include»" .-> UC11
+    UC10 -. "«include»" .-> UC12
 
-    SW --- UC10
-    NTP --- UC11
+    SW --- UC14
+    UC14 -. "«include»" .-> UC15
+    UC15 --- NTP
 
-    UC16 -. "«include»" .-> UC13
-    UC13 -. "«include»" .-> UC12
-    UC13 -. "«include»" .-> UC14
-    UC15 -. "«extend»" .-> UC13
-    UC17 -. "«extend»" .-> UC16
-    UC13 --- SRV
-    UC12 --- SRV
-    UC14 --- SRV
+    UC22 -. "«extend»" .-> UC16
+    UC20 -. "«extend»" .-> UC16
+    UC21 -. "«extend»" .-> UC16
+    UC16 -. "«include»" .-> UC17
+    UC16 -. "«include»" .-> UC18
+    UC16 -. "«include»" .-> UC19
     UC17 --- SRV
-    UC10 -. "умова" .-> UC16
+    UC18 --- SRV
+    UC19 --- SRV
+    UC21 --- SRV
 
-    ADM --- UC20
+    ADM --- UC30
+    AND -.- UC40

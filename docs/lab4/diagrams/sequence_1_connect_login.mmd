@@ -1,0 +1,25 @@
+%% Sequence diagram, part 1 of 5 (PDF layout): connection, queue write, login (messages 1-8).
+%% Same content as sequence_direct_delivery.mmd (master). Continued in sequence_2_events_submit.mmd.
+sequenceDiagram
+    box ESP32 IoT-клієнт
+        participant FW as Прошивка ESP32<br/>(DeliveryManager,<br/>ApiClient)
+        participant LFS as LittleFS<br/>(черга /q)
+    end
+    participant WIFI as Wi-Fi<br/>(точка доступу)
+    participant API as Backend API<br/>FastAPI /api/v1
+    participant DB as PostgreSQL
+    autonumber 1
+
+    Note over FW: Перемикач GPIO4 = «мережа доступна»
+    FW->>WIFI: WiFi.begin(SSID, пароль з NVS)
+    WIFI-->>FW: Connected, IP-адреса
+    Note over FW: configTime: NTP → годинник UTC
+
+    FW->>LFS: Записати повідомлення (message_uid, T, L, collected_at)<br/>атомарно .tmp → rename
+    LFS-->>FW: OK, queue = N
+
+    FW->>API: POST /auth/login {username, password} (DEVICE-акаунт)
+    API->>DB: SELECT users WHERE username, перевірка bcrypt,<br/>UPDATE users.last_login_at
+    DB-->>API: role = device, device_id
+    API-->>FW: 200 {access_token (JWT), expires_in, user}
+    Note over FW,DB: Продовження — частина 2 (з кроку 9)

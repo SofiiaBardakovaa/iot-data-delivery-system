@@ -1,0 +1,65 @@
+%% UML Sequence diagram - direct telemetry delivery ESP32 -> Wi-Fi -> Backend API -> Database
+%% (Laboratory work No. 4). Firmware side: NetworkManager, main.cpp, DeliveryManager, ApiClient,
+%% MessageQueue. Backend side (unchanged, Labs 2-3): app/api/v1/admin.py (login),
+%% app/api/v1/telemetry.py + TelemetryService.ingest_single / acknowledge, EventService.
+sequenceDiagram
+    autonumber
+    box ESP32 IoT-клієнт
+        participant FW as Прошивка ESP32<br/>(DeliveryManager, ApiClient)
+        participant LFS as LittleFS<br/>(черга /q)
+    end
+    participant WIFI as Wi-Fi<br/>(точка доступу)
+    participant API as Backend API<br/>FastAPI /api/v1
+    participant DB as PostgreSQL
+
+    Note over FW: Перемикач GPIO4 = «мережа доступна»
+    FW->>WIFI: WiFi.begin(SSID, пароль з NVS)
+    WIFI-->>FW: Connected, IP-адреса
+    Note over FW: configTime: NTP → годинник UTC
+
+    FW->>LFS: Записати повідомлення (message_uid, T, L, collected_at)<br/>атомарно .tmp → rename
+    LFS-->>FW: OK, queue = N
+
+    FW->>API: POST /auth/login {username, password} (DEVICE-акаунт)
+    API->>DB: SELECT users WHERE username, перевірка bcrypt,<br/>UPDATE users.last_login_at
+    DB-->>API: role = device, device_id
+    API-->>FW: 200 {access_token (JWT), expires_in, user}
+
+    opt Є накопичені зміни з'єднання
+        FW->>API: POST /devices/{device_id}/events {event_type: connected / disconnected}
+        API->>DB: INSERT connection_events, UPDATE devices.last_seen_at
+        API-->>FW: 201 Created (best effort, результат не впливає на доставку)
+    end
+
+    loop Поки черга не порожня (найстаріше повідомлення першим)
+        FW->>LFS: peekOldest
+        LFS-->>FW: запис + лічильник спроб
+        FW->>API: POST /telemetry {message_uid, device_uid, temperature,<br/>light_level, collected_at, attempt_number, source=esp32_direct}<br/>Authorization: Bearer JWT
+        API->>DB: SELECT devices (активний, належить DEVICE-акаунту)
+        API->>DB: SELECT telemetry_messages WHERE message_uid
+        alt Новий message_uid
+            API->>DB: INSERT telemetry_messages (delivery_status = received)<br/>INSERT delivery_attempts (accepted)<br/>UPDATE devices.last_seen_at
+            API-->>FW: 201 {status: accepted, telemetry.id}
+        else message_uid уже збережено (повтор після втраченої відповіді)
+            API->>DB: INSERT delivery_attempts (duplicate), новий запис НЕ створюється
+            API-->>FW: 200 {status: duplicate, is_duplicate: true, той самий telemetry.id}
+        else Мережева помилка, тайм-аут або 5xx
+            API--xFW: немає відповіді / 5xx
+            FW->>LFS: update: attempt+1, retry_delay (той самий message_uid)
+            Note over FW: Пауза = експоненційний backoff + jitter, далі повтор
+        else 401 Unauthorized
+            API-->>FW: 401
+            Note over FW: Скинути JWT, повторний POST /auth/login
+        else 400 / 422 (невалідні дані)
+            API-->>FW: 4xx {error}
+            FW->>LFS: Перемістити у /rej (не видаляти)
+        end
+
+        opt Відповідь 201 або 200 (ack_enabled = true)
+            FW->>API: POST /telemetry/{id}/ack {note}
+            API->>DB: UPDATE telemetry_messages SET delivery_status = acknowledged,<br/>acknowledged_at, INSERT delivery_attempts (acknowledged)<br/>(повторний ACK лише повертає already_acknowledged = true)
+            API-->>FW: 200 {already_acknowledged: false/true}
+            FW->>LFS: remove(key) — лише після підтвердження сервера
+            LFS-->>FW: OK, queue = N−1
+        end
+    end

@@ -1,0 +1,31 @@
+%% Use Case diagram, part 2 of 4 (PDF layout): measurement and network connection.
+%% Same content as use_case.mmd (master).
+flowchart LR
+    classDef actor fill:#FFFFFF,stroke:#333,stroke-width:1px,font-weight:bold
+    classDef uc fill:#F4F7FB,stroke:#46627F,stroke-width:1px
+    classDef ext fill:#FFF5D6,stroke:#8A6D1F,stroke-width:1px
+    classDef planned fill:#F2F2F2,stroke:#9E9E9E,stroke-width:1px,stroke-dasharray:5 4,color:#757575
+    classDef note fill:#FFFFFF,stroke:#1F3A5F,stroke-width:1px,stroke-dasharray:3 3
+
+    TMR["⏱ Таймер вимірювань<br/>(interval_ms)"]:::actor
+    SENS["⚙ Датчики<br/>DHT22, BH1750"]:::actor
+    SW["⚙ Перемикач мережі<br/>(GPIO4)"]:::actor
+    subgraph CLIENT["Система: IoT-клієнт ESP32 — вимірювання та підключення"]
+        direction TB
+        UC10(["Виконати вимірювання"]):::uc
+        UC11(["Валідувати показники"]):::uc
+        UC12(["Зберегти телеметрію локально<br/>(LittleFS, черга /q)"]):::uc
+        UC14(["Керувати підключенням до мережі<br/>(перемикач + Wi-Fi)"]):::uc
+        UC15(["Синхронізувати час (UTC)"]):::uc
+    end
+    NTP["🕑 NTP-сервер"]:::actor
+    CONT["Збережені повідомлення доставляє<br/>«Доставити буферизовані повідомлення» — частина 3"]:::note
+
+    TMR --- UC10
+    SENS --- UC10
+    UC10 -. "«include»" .-> UC11
+    UC10 -. "«include»" .-> UC12
+    SW --- UC14
+    UC14 -. "«include»" .-> UC15
+    UC15 --- NTP
+    UC12 -.- CONT

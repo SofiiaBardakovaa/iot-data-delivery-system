@@ -1,0 +1,28 @@
+%% Sequence diagram, part 2 of 5 (PDF layout): connection events, start of the delivery loop,
+%% POST /telemetry and the device/duplicate checks (messages 9-16). Continued in sequence_3_accepted.mmd.
+%% Same content as sequence_direct_delivery.mmd (master).
+sequenceDiagram
+    box ESP32 IoT-клієнт
+        participant FW as Прошивка ESP32<br/>(DeliveryManager,<br/>ApiClient)
+        participant LFS as LittleFS<br/>(черга /q)
+    end
+    participant WIFI as Wi-Fi<br/>(точка доступу)
+    participant API as Backend API<br/>FastAPI /api/v1
+    participant DB as PostgreSQL
+    autonumber 9
+
+    Note over FW,DB: Продовження частини 1 (після входу)
+    opt Є накопичені зміни з'єднання
+        FW->>API: POST /devices/{device_id}/events {event_type: connected / disconnected}
+        API->>DB: INSERT connection_events, UPDATE devices.last_seen_at
+        API-->>FW: 201 Created (best effort, результат не впливає на доставку)
+    end
+
+    loop Поки черга не порожня (найстаріше повідомлення першим)
+        FW->>LFS: peekOldest
+        LFS-->>FW: запис + лічильник спроб
+        FW->>API: POST /telemetry {message_uid, device_uid, temperature,<br/>light_level, collected_at, attempt_number, source=esp32_direct}<br/>Authorization: Bearer JWT
+        API->>DB: SELECT devices (активний, належить DEVICE-акаунту)
+        API->>DB: SELECT telemetry_messages WHERE message_uid
+        Note over FW,DB: Відповідь сервера на крок 14 — частина 3 (з кроку 17)
+    end

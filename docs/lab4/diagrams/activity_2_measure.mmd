@@ -1,0 +1,28 @@
+%% Activity diagram 1, part 2 of 5 (PDF layout): main loop - network service and measurement.
+%% Same content as activity.mmd (the full diagram); connectors L, C, A join the parts.
+%%{init: {"flowchart": {"rankSpacing": 22, "nodeSpacing": 22, "padding": 6}}}%%
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    LIN((L)):::conn -- "з частини 1" --> L0
+    CIN((C)):::conn -. "з частини 5:<br/>наступна ітерація" .-> L0
+
+        L0[NetworkManager.loop: перемикач,<br/>стан Wi-Fi, NTP після підключення<br/>див. activity_offline]:::action --> M0
+        M0{Минуло<br/>interval_ms?}:::decision -- Ні --> AOUT
+        M0 -- Так --> M1[Зчитати DHT22 і BH1750<br/>BH1750 не готовий → повторна<br/>ініціалізація раз на 30 с]:::action
+        M1 --> D3{Температура і<br/>освітленість валідні?}:::decision
+        D3 -- Ні --> E1[SENSOR INVALID: статус помилки<br/>у журнал, вимірювання НЕ зберігається]:::error
+        D3 -- Так --> M2[Сформувати запис: message_uid =<br/>device_uid-install_id-boot-seq,<br/>collected_at = UTC або pending-NTP]:::action
+        M2 --> D4{Черга<br/>заповнена?}:::decision
+        D4 -- Так --> E2[Queue FULL: нове вимірювання<br/>відкинуто, старі дані збережено]:::error
+        D4 -- Ні --> M3[Записати у LittleFS /q<br/>атомарно: .tmp → rename]:::action
+        M3 --> AOUT
+        E1 --> AOUT
+        E2 --> AOUT
+        AOUT((A)):::conn
+    NOTE[A → частина 3: доставка]:::action
+    AOUT -.- NOTE

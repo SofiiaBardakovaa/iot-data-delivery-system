@@ -1,0 +1,27 @@
+%% Activity diagram 1, part 1 of 5 (PDF layout): start-up.
+%% Same content as activity.mmd (the full diagram); connectors L join the parts.
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    subgraph R1["Ініціалізація: ідентифікатори та конфігурація"]
+        direction LR
+        S((Старт /<br/>скидання ESP32)):::startEnd --> A1[DeviceManager:<br/>boot_count+1,<br/>install_id з NVS iotsys]:::action
+        A1 --> A2[ConfigManager:<br/>конфігурація з NVS iotcfg<br/>або заводські значення<br/>secrets.h]:::action
+        A2 --> D0{Конфігурація<br/>валідна?}:::decision
+        D0 -- Ні --> E0[CONFIG INVALID:<br/>вимірювання працюють,<br/>доставку вимкнено до<br/>виправлення через консоль]:::error
+        D0 -- Так --> MG{ }:::decision
+        E0 --> MG
+    end
+    subgraph R2["Ініціалізація: сховище, датчики, мережа"]
+        direction LR
+        A3[StorageManager:<br/>змонтувати LittleFS,<br/>відновити чергу /q,<br/>.tmp → відновлення,<br/>пошкоджені → /bad]:::action
+        A3 --> A4[SensorManager:<br/>DHT22 GPIO21,<br/>Wire SDA17/SCL16,<br/>BH1750 0x23]:::action
+        A4 --> A5[NetworkManager:<br/>GPIO4 INPUT_PULLUP,<br/>Wi-Fi лише якщо<br/>перемикач дозволяє]:::action
+        A5 --> LOUT((L)):::conn
+        LOUT -.- LN[L → частина 2:<br/>основний цикл loop]:::action
+    end
+    R1 --> R2

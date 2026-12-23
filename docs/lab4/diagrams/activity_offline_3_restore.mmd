@@ -1,0 +1,27 @@
+%% Activity diagram 2, part 3 of 4 (PDF layout): DeliveryManager after reconnection - time restore, login, events.
+%% Same content as activity_offline.mmd (the full diagram); connectors D, G, N join the parts.
+%%{init: {"flowchart": {"rankSpacing": 22, "nodeSpacing": 22, "padding": 6}}}%%
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef fork fill:#333,stroke:#333,color:#fff
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    DIN((D)):::conn --> ON
+        ON[[Стан: мережа доступна]]:::fork --> R0[Network available, N waiting;<br/>скинути таймер backoff]:::action
+        R0 --> R1{Час UTC<br/>синхронізовано?}:::decision
+        R1 -- Так --> R3{Є записи з<br/>pending-NTP?}:::decision
+        R3 -- Так --> R4{Запис з поточного<br/>завантаження?}:::decision
+        R4 -- Так --> R5[collected_at =<br/>now − різниця uptime]:::action
+        R4 -- Ні --> R6[Час невідомий → /rej,<br/>не вигадувати]:::error
+        R5 --> R7
+        R6 --> R7
+        R3 -- Ні --> R7[Вхід POST /auth/login<br/>за потреби]:::action
+        R7 --> R8[Надіслати події connected /<br/>disconnected з відновленим<br/>часом, best effort]:::action
+    R1 -- Ні --> R2[Waiting for NTP:<br/>нічого не надсилати]:::error
+    R2 --> NOUT((N))
+    NOUT:::conn -.- NN[N → частина 1]:::action
+    R8 --> GOUT((G))
+    GOUT:::conn -.- GN[G → частина 4:<br/>доставка буфера]:::action

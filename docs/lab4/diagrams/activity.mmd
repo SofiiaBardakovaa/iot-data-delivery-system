@@ -1,65 +1,84 @@
-%% UML Activity diagram - main workflow of the ESP32 IoT client (Laboratory work No. 4)
-%% Matches src/main.cpp (setup/loop), NetworkManager, DeliveryManager.
+%% UML Activity diagram 1 - telemetry collection and direct Wi-Fi delivery (Laboratory work No. 4)
+%% Matches src/main.cpp (setup/loop/measureAndStore), SensorManager, DeliveryManager::loop/deliverOldest,
+%% ApiClient and SerialConsole. Network interruption and buffering in detail: activity_offline.mmd.
 flowchart TD
     classDef startEnd fill:#E7F5E9,stroke:#2E7D32
     classDef decision fill:#FFF5D6,stroke:#8A6D1F
     classDef error fill:#FCE8E6,stroke:#B3261E
     classDef action fill:#F4F7FB,stroke:#46627F
 
-    S((Старт ESP32)):::startEnd --> A1[Збільшити лічильник завантажень<br/>NVS: boot_count, install_id]:::action
-    A1 --> A2[Завантажити конфігурацію з NVS<br/>або заводські значення]:::action
+    S((Старт / скидання ESP32)):::startEnd --> A1[DeviceManager: boot_count+1,<br/>install_id з NVS iotsys]:::action
+    A1 --> A2[ConfigManager: конфігурація з NVS iotcfg<br/>або заводські значення secrets.h]:::action
     A2 --> D0{Конфігурація<br/>валідна?}:::decision
-    D0 -- Ні --> E0[Вивести помилки,<br/>чекати команд config set/save;<br/>доставку вимкнено]:::error
+    D0 -- Ні --> E0[Вивести помилки CONFIG INVALID;<br/>вимірювання працюють, доставку вимкнено<br/>до виправлення через консоль]:::error
     D0 -- Так --> A3
-    E0 --> A3[Змонтувати LittleFS,<br/>відновити чергу /q з флеш-пам'яті]:::action
-    A3 --> A4[Ініціалізувати DHT22 GPIO21<br/>та BH1750 I2C SDA17/SCL16]:::action
-    A4 --> A5[Налаштувати GPIO4 INPUT_PULLUP]:::action
+    E0 --> A3[StorageManager: змонтувати LittleFS,<br/>відновити чергу /q, .tmp → відновлення,<br/>пошкоджені записи → /bad]:::action
+    A3 --> A4[SensorManager: DHT22 GPIO21,<br/>Wire SDA17/SCL16, BH1750 0x23]:::action
+    A4 --> A5[NetworkManager: GPIO4 INPUT_PULLUP,<br/>Wi-Fi лише якщо перемикач дозволяє]:::action
     A5 --> L0
 
     subgraph LOOP["Основний цикл loop()"]
-        L0[Прочитати GPIO4,<br/>усунути брязкіт контактів]:::action --> D1{Перемикач:<br/>мережа доступна?}:::decision
-        D1 -- Ні --> N0[Вимкнути Wi-Fi радіо,<br/>доставку призупинено]:::action
-        D1 -- Так --> D2{Wi-Fi<br/>підключено?}:::decision
-        D2 -- Ні --> N1[Підключитися до Wi-Fi<br/>тайм-аут 15 с, пауза 5 с]:::action
-        D2 -- Так --> N2[Запустити NTP-синхронізацію]:::action
-        N0 --> M0
-        N1 --> M0
-        N2 --> M0
+        L0[NetworkManager.loop: перемикач,<br/>стан Wi-Fi, NTP після підключення<br/>див. activity_offline]:::action --> M0
 
-        M0{Настав час<br/>вимірювання?}:::decision -- Ні --> Q0
-        M0 -- Так --> M1[Зчитати температуру та освітленість]:::action
-        M1 --> D3{Обидва значення<br/>валідні?}:::decision
-        D3 -- Ні --> E1[Записати помилку в журнал,<br/>не зберігати вимірювання]:::error
-        D3 -- Так --> M2[Сформувати повідомлення:<br/>message_uid, collected_at]:::action
-        M2 --> M3[Зберегти у LittleFS /q<br/>атомарний запис tmp→rename]:::action
-        M3 --> D4{Черга<br/>заповнена?}:::decision
-        D4 -- Так --> E2[Попередження: нове вимірювання<br/>відкинуто, старі дані збережено]:::error
-        D4 -- Ні --> Q0
-        E1 --> Q0
-        E2 --> Q0
+        M0{Минуло<br/>interval_ms?}:::decision -- Ні --> G0
+        M0 -- Так --> M1[Зчитати DHT22 і BH1750<br/>BH1750 не готовий → повторна<br/>ініціалізація раз на 30 с]:::action
+        M1 --> D3{Температура і<br/>освітленість валідні?}:::decision
+        D3 -- Ні --> E1[SENSOR INVALID: статус помилки<br/>у журнал, вимірювання НЕ зберігається]:::error
+        D3 -- Так --> M2[Сформувати запис: message_uid =<br/>device_uid-install_id-boot-seq,<br/>collected_at = UTC або pending-NTP]:::action
+        M2 --> D4{Черга<br/>заповнена?}:::decision
+        D4 -- Так --> E2[Queue FULL: нове вимірювання<br/>відкинуто, старі дані збережено]:::error
+        D4 -- Ні --> M3[Записати у LittleFS /q<br/>атомарно: .tmp → rename]:::action
+        M3 --> G0
+        E1 --> G0
+        E2 --> G0
 
-        Q0{Онлайн, час синхронізовано,<br/>черга не порожня,<br/>пауза backoff минула?}:::decision -- Ні --> C0
-        Q0 -- Так --> T0{Є дійсний<br/>JWT?}:::decision
+        G0{Конфігурація валідна,<br/>мережа online,<br/>час UTC синхронізовано?}:::decision -- Ні --> C0
+        G0 -- Так --> G1{Пауза backoff /<br/>60 с ще триває?}:::decision
+        G1 -- Так --> C0
+        G1 -- Ні --> T0{Є дійсний JWT?}:::decision
         T0 -- Ні --> T1[POST /auth/login<br/>DEVICE-акаунт]:::action
         T1 --> T2{200 OK?}:::decision
-        T2 -- Ні --> E3[Пауза: backoff або 60 с<br/>при помилці облікових даних]:::error
-        T2 -- Так --> P0
-        T0 -- Так --> P0[Взяти найстаріше повідомлення<br/>з черги]:::action
-        P0 --> P1[POST /telemetry]:::action
-        P1 --> D5{Відповідь<br/>сервера}:::decision
-        D5 -- "201 accepted /<br/>200 duplicate" --> P2[POST /telemetry/id/ack]:::action
+        T2 -- "Ні: 401/403/422" --> E3[Пауза 60 с, дані збережено]:::error
+        T2 -- "Ні: мережа / 5xx" --> E4[Повтор входу через<br/>backoff + jitter]:::error
+        T2 -- Так --> V0
+        T0 -- Так --> V0[Надіслати накопичені події<br/>connected/disconnected — best effort]:::action
+        V0 --> Q1{Черга<br/>порожня?}:::decision
+        Q1 -- Так --> C0
+        Q1 -- Ні --> P0[Взяти найстаріше повідомлення,<br/>POST /telemetry]:::action
+        P0 --> D5{Відповідь<br/>сервера}:::decision
+        D5 -- "201 accepted /<br/>200 duplicate" --> D7{ack_enabled?}:::decision
+        D7 -- Так --> P2[POST /telemetry/id/ack]:::action
         P2 --> D6{ACK 200?}:::decision
-        D6 -- Так --> P3[Видалити повідомлення<br/>з LittleFS]:::action
-        D6 -- Ні --> R0
-        D5 -- "мережева помилка,<br/>тайм-аут, 5xx" --> R0[failedAttempts+1,<br/>затримка = backoff + jitter,<br/>зберегти лічильник у файлі]:::error
-        D5 -- 401 --> R1[Скинути JWT,<br/>повторний вхід]:::action
-        D5 -- "403/404/409" --> R2[Пауза 60 с,<br/>дані зберігаються]:::error
-        D5 -- "400/422" --> R3[Перемістити у /rej<br/>без видалення]:::error
+        D6 -- Так --> P3[Видалити повідомлення з LittleFS,<br/>пауза 200 мс до наступного]:::action
+        D7 -- Ні --> P3
+        D6 -- "Ні: мережа / 5xx" --> R0
+        D6 -- "Ні: 401" --> R1
+        D6 -- "Ні: 403/404/409" --> R2
+        D5 -- "мережева помилка,<br/>тайм-аут, 408/429/5xx" --> R0[attempt+1, затримка = backoff + jitter;<br/>лічильник збережено у файлі,<br/>message_uid той самий]:::error
+        D5 -- 401 --> R1[Скинути JWT → повторний вхід;<br/>3 відповіді 401 поспіль на /telemetry<br/>→ пауза 60 с]:::action
+        D5 -- "403/404/409, інші 4xx" --> R2[Пауза 60 с, дані збережено]:::error
+        D5 -- "400/422" --> R3[Перемістити у /rej,<br/>не видаляти]:::error
         P3 --> C0
         R0 --> C0
         R1 --> C0
         R2 --> C0
         R3 --> C0
         E3 --> C0
-        C0[Обробити команди<br/>серійної консолі]:::action --> L0
+        E4 --> C0
+
+        C0{Є команда<br/>серійної консолі?}:::decision -- Ні --> L0
+        C0 -- Так --> K0{Команда}:::decision
+        K0 -- "config set / discard" --> K1[Змінити значення в RAM /<br/>перечитати з NVS]:::action
+        K0 -- "config save" --> K2{Валідація<br/>пройдена?}:::decision
+        K2 -- Ні --> K3[config not saved: помилки]:::error
+        K2 -- Так --> K4[Записати в NVS, скинути JWT,<br/>перепідключити Wi-Fi з новими параметрами]:::action
+        K0 -- "config reset" --> K5[Очистити NVS iotcfg, заводські значення<br/>чергу і install_id НЕ змінено]:::action
+        K0 -- "reboot" --> K6[ESP.restart: черга лишається у LittleFS]:::action
+        K5 --> K6
+        K0 -- "status, queue, sensors,<br/>sync, diag, sim" --> K7[Виконати сервісну команду]:::action
+        K1 --> L0
+        K3 --> L0
+        K4 --> L0
+        K7 --> L0
     end
+    K6 --> S

@@ -1,0 +1,23 @@
+%% Activity diagram 2, part 4 of 4 (PDF layout): sequential delivery of the buffered messages.
+%% Same content as activity_offline.mmd (the full diagram); connectors G, N join the parts.
+%%{init: {"flowchart": {"rankSpacing": 22, "nodeSpacing": 22, "padding": 6}}}%%
+flowchart TD
+    classDef startEnd fill:#E7F5E9,stroke:#2E7D32
+    classDef decision fill:#FFF5D6,stroke:#8A6D1F
+    classDef error fill:#FCE8E6,stroke:#B3261E
+    classDef action fill:#F4F7FB,stroke:#46627F
+    classDef fork fill:#333,stroke:#333,color:#fff
+    classDef conn fill:#FFFFFF,stroke:#1F3A5F,stroke-width:2px
+
+    GIN((G)):::conn --> R9
+        R9{Повідомлень у<br/>черзі більше 1?}:::decision -- Так --> R10[Synchronizing N;<br/>подія synchronization_started]:::action
+        R9 -- Ні --> R11
+        R10 --> R11[Надіслати найстаріше:<br/>POST /telemetry → ACK →<br/>видалити; пауза 200 мс]:::action
+        R11 --> D10{Успіх?}:::decision
+        D10 -- Так --> D11{Черга<br/>порожня?}:::decision
+        D11 -- Так --> R13[Якщо був synchronization_started:<br/>Queue drained: N delivered,<br/>подія synchronization_completed]:::action
+        R13 --> E((Усі буферизовані<br/>дані на сервері)):::startEnd
+    D10 -- "Ні: тимчасова<br/>помилка" --> R12[backoff + jitter,<br/>той самий message_uid,<br/>запис лишається у /q]:::error
+    R12 --> NOUT((N))
+    D11 -- Ні --> NOUT
+    NOUT:::conn -.- NN[N → частина 1:<br/>наступний цикл]:::action

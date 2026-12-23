@@ -1,64 +1,85 @@
 @startuml use_case_iot_client
 ' UML Use Case diagram - IoT client ESP32 (Laboratory work No. 4)
-' Standard UML notation; same content as use_case.mmd.
+' Standard UML notation; same content as use_case.mmd (the PNG is rendered from use_case.mmd).
+' Every use case corresponds to existing firmware code; the Android package is a planned
+' extension and is NOT implemented in Lab 4.
 left to right direction
 skinparam packageStyle rectangle
 skinparam shadowing false
 skinparam defaultFontName "DejaVu Sans"
 
-actor "Оператор\n(серійна консоль)" as OP
-actor "Адміністратор\nсистеми" as ADM
+actor "Оператор пристрою\n(серійна консоль)" as OP
+actor "Таймер вимірювань\n(interval_ms)" as TMR <<timer>>
 actor "Датчики\nDHT22, BH1750" as SENS <<device>>
 actor "Перемикач мережі\n(GPIO4)" as SW <<device>>
 actor "NTP-сервер" as NTP <<system>>
 actor "Сервер FastAPI\n(ЛР №2-3)" as SRV <<system>>
+actor "Адміністратор\nсистеми" as ADM
 
 rectangle "IoT-клієнт ESP32" {
-  usecase "Налаштувати параметри клієнта" as UC1
-  usecase "Налаштувати мережеві параметри\n(Wi-Fi, URL сервера)" as UC2
-  usecase "Відновити заводську конфігурацію" as UC3
-  usecase "Переглянути стан пристрою та черги" as UC4
-  usecase "Перезапустити пристрій" as UC5
-  usecase "Діагностувати перемикач" as UC6
-  usecase "Зчитати дані датчиків" as UC7
-  usecase "Валідувати вимірювання" as UC8
-  usecase "Зберегти телеметрію локально\n(LittleFS)" as UC9
-  usecase "Визначити доступність мережі" as UC10
-  usecase "Синхронізувати час" as UC11
-  usecase "Автентифікуватися (JWT)" as UC12
-  usecase "Надіслати телеметрію на сервер" as UC13
-  usecase "Підтвердити доставку (ACK)" as UC14
-  usecase "Повторити невдалу доставку\n(backoff + jitter)" as UC15
-  usecase "Синхронізувати буферизовані\nповідомлення" as UC16
-  usecase "Повідомити про події з'єднання" as UC17
+  usecase "Налаштувати параметри пристрою\n(config set/validate/save/discard)" as UC1
+  usecase "Налаштувати мережеві параметри\n(Wi-Fi, URL сервера, NTP)" as UC2
+  usecase "Відновити заводські налаштування\n(config reset)" as UC3
+  usecase "Перезапустити пристрій\n(reboot)" as UC5
+  usecase "Переглянути стан пристрою,\nдатчиків і черги" as UC4
+  usecase "Діагностувати перемикач\n(diag switch)" as UC6
+  usecase "Імітувати збій датчика\n(sim sensor)" as UC7
+
+  usecase "Виконати вимірювання" as UC10
+  usecase "Валідувати показники" as UC11
+  usecase "Зберегти телеметрію локально\n(LittleFS, черга /q)" as UC12
+  usecase "Відновити чергу з LittleFS\nпісля старту" as UC13
+  usecase "Керувати підключенням до мережі\n(перемикач + Wi-Fi)" as UC14
+  usecase "Синхронізувати час (UTC)" as UC15
+  usecase "Доставити буферизовані\nповідомлення" as UC16
+  usecase "Автентифікуватися\n(DEVICE-акаунт, JWT)" as UC17
+  usecase "Надіслати телеметрію\n(POST /telemetry)" as UC18
+  usecase "Підтвердити доставку\n(POST /telemetry/{id}/ack)" as UC19
+  usecase "Повторити невдалу доставку\n(backoff + jitter)" as UC20
+  usecase "Надіслати події з'єднання\nі синхронізації" as UC21
+  usecase "Запустити доставку негайно\n(sync)" as UC22
 }
 
 rectangle "Серверна частина" {
-  usecase "Зареєструвати пристрій\nта DEVICE-акаунт" as UC20
+  usecase "Зареєструвати пристрій\nта DEVICE-акаунт" as UC30
+}
+
+package "Планується (поза ЛР4)" #F2F2F2 {
+  actor "Android BLE\nData Mule" as AND
+  usecase "Передати буфер через BLE" as UC40
 }
 
 OP -- UC1
 OP -- UC3
-OP -- UC4
 OP -- UC5
+OP -- UC4
 OP -- UC6
+OP -- UC7
+OP -- UC22
 UC2 .> UC1 : <<extend>>
+UC3 .> UC5 : <<include>>
+UC5 .> UC13 : <<include>>
 
-SENS -- UC7
-UC7 .> UC8 : <<include>>
-UC7 .> UC9 : <<include>>
-SW -- UC10
-NTP -- UC11
+TMR -- UC10
+SENS -- UC10
+UC10 .> UC11 : <<include>>
+UC10 .> UC12 : <<include>>
 
-UC16 .> UC13 : <<include>>
-UC13 .> UC12 : <<include>>
-UC13 .> UC14 : <<include>>
-UC15 .> UC13 : <<extend>>
-UC17 .> UC16 : <<extend>>
-UC12 -- SRV
-UC13 -- SRV
-UC14 -- SRV
+SW -- UC14
+UC14 .> UC15 : <<include>>
+NTP -- UC15
+
+UC16 .> UC17 : <<include>>
+UC16 .> UC18 : <<include>>
+UC16 .> UC19 : <<include>>
+UC20 .> UC16 : <<extend>>
+UC21 .> UC16 : <<extend>>
+UC22 .> UC16 : <<extend>>
 UC17 -- SRV
+UC18 -- SRV
+UC19 -- SRV
+UC21 -- SRV
 
-ADM -- UC20
+ADM -- UC30
+AND .. UC40
 @enduml

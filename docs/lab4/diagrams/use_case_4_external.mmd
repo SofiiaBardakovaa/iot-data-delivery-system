@@ -1,0 +1,19 @@
+%% Use Case diagram, part 4 of 4 (PDF layout): server-side registration and the planned Android extension.
+%% Same content as use_case.mmd (master).
+flowchart LR
+    classDef actor fill:#FFFFFF,stroke:#333,stroke-width:1px,font-weight:bold
+    classDef uc fill:#F4F7FB,stroke:#46627F,stroke-width:1px
+    classDef ext fill:#FFF5D6,stroke:#8A6D1F,stroke-width:1px
+    classDef planned fill:#F2F2F2,stroke:#9E9E9E,stroke-width:1px,stroke-dasharray:5 4,color:#757575
+    classDef note fill:#FFFFFF,stroke:#1F3A5F,stroke-width:1px,stroke-dasharray:3 3
+
+    ADM["👤 Адміністратор<br/>системи"]:::actor
+    subgraph BACKEND["Система: серверна частина"]
+        UC30(["Зареєструвати пристрій<br/>та DEVICE-акаунт"]):::uc
+    end
+    subgraph FUTURE["Планується (поза ЛР4)"]
+        AND["📱 Android BLE Data Mule"]:::planned
+        UC40(["Передати буфер через BLE"]):::planned
+    end
+    ADM --- UC30
+    AND -.- UC40
