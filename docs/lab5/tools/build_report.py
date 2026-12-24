@@ -3,13 +3,19 @@
 Usage (repository root):  .venv\\Scripts\\python.exe docs/lab5/tools/build_report.py
                           .venv\\Scripts\\python.exe docs/lab5/tools/build_report.py --doc USER_GUIDE
 Requires reportlab (already in requirements.txt). Uses Windows Times New Roman / Consolas fonts
-for Cyrillic text (the same typeface as the Lab 3 report); pass --font-dir to use another
-directory with times.ttf, timesbd.ttf, timesi.ttf, timesbi.ttf and consola.ttf.
+for Cyrillic text; pass --font-dir to use another directory with times.ttf, timesbd.ttf,
+timesi.ttf, timesbi.ttf, consola.ttf and consolab.ttf.
+
+The report repeats the layout of the submitted reports No. 2-4: 14 pt text with 1.5 spacing, 1 cm
+paragraph indent, centred level-1 headings on new pages, captions "Рисунок 2.1 – ..." numbered
+within a section ("Рисунок В.1" in an appendix). The user guide keeps its own denser layout.
 
 Markdown conventions understood by this script (besides headings, lists, tables, code):
-  <!-- title-page ... -->        title page lines; "|" = vertical gap, ">" prefix = right-aligned
-  Таблиця: <title>              caption of the next table ("Таблиця 5.N - <title>"); "Table:" in English
+  <!-- title-page ... -->        title page lines; "|" or "|<cm>" = vertical gap, ">" prefix = right-aligned
+  Таблиця: <title>              caption of the next table ("Таблиця 2.N – <title>"); "Table:" in English
   ![caption](path){landscape}   figure placed on its own landscape page
+  ![caption](path){h=12}        figure not higher than 12 cm
+  # Додаток А. <title>          appendix: centred "ДОДАТОК А" with the title below it
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     BaseDocTemplate,
+    Flowable,
     Frame,
     Image,
     KeepTogether,
@@ -55,7 +62,9 @@ WORDS = {
     "USER_GUIDE": {"toc": "CONTENTS", "table": "Table", "figure": "Figure", "file": "file",
                    "author": "Sofiia Bardakova"},
 }
-LAB = 5  # figure/table numbers: "Рисунок 5.N", as "Рисунок 3.N" in the Lab 3 report
+LAB = 5  # figure/table numbers of the user guide: "Figure 5.N"
+
+LINE, INDENT = 24.1, 1 * cm  # line pitch and paragraph indent of the submitted reports No. 2-4
 
 # Symbols missing from Times New Roman are replaced in both outputs.
 REPLACEMENTS = {"📷": "[Фото]", "☐": "[ ]", "✅": "[OK]", "⏳": "[...]", "·": "*"}
@@ -90,6 +99,43 @@ def plain(text: str) -> str:
     return text
 
 
+class Numbering:
+    """Figure and table numbers: within a section in the report, through the whole user guide."""
+
+    def __init__(self, words: dict[str, str], guide: bool) -> None:
+        self.words, self.guide, self.section = words, guide, str(LAB)
+        self.count = {"table": 0, "figure": 0}
+
+    def heading(self, text: str) -> None:
+        if not self.guide:
+            self.section = appendix(text)[0] if appendix(text) else text.split()[0]
+            self.count = dict.fromkeys(self.count, 0)
+
+    def caption(self, kind: str, text: str) -> str:
+        self.count[kind] += 1
+        return f"{self.words[kind]} {self.section}.{self.count[kind]} {'-' if self.guide else '–'} {text}"
+
+
+def appendix(heading: str) -> tuple[str, str] | None:
+    """"Додаток А. Title" -> ("А", "Title")."""
+    m = re.match(r"Додаток (\S)\. (.*)", heading)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def wrap_code(text: str, limit: int) -> str:
+    """Break long lines at a space and indent the continuation, so that no code is cut off."""
+    out = []
+    for line in text.splitlines():
+        indent = " " * (len(line) - len(line.lstrip()) + 4)
+        while len(line) > limit:
+            cut = line.rfind(" ", len(indent), limit + 1)
+            cut = cut if cut > len(indent) else limit
+            out.append(line[:cut].rstrip())
+            line = indent + line[cut:].lstrip()
+        out.append(line)
+    return "\n".join(out)
+
+
 def title_page(md: str) -> list[str]:
     m = re.search(r"<!-- title-page\n(.*?)-->", md, re.S)
     return m.group(1).strip().splitlines() if m else []
@@ -118,8 +164,8 @@ def parse(md: str):
                 i += 1
             i -= 1
             yield "table", rows
-        elif m := re.match(r"!\[(.*?)\]\((.*?)\)(\{landscape\})?", line):
-            yield "image", (m.group(1), m.group(2), bool(m.group(3)))
+        elif m := re.match(r"!\[(.*?)\]\((.*?)\)(?:\{(landscape|h=[\d.]+)\})?", line):
+            yield "image", (m.group(1), m.group(2), m.group(3) or "")
         elif m := re.match(r"(?:Таблиця|Table): (.*)", line):
             yield "tcaption", m.group(1)
         elif m := re.match(r"(#{1,3}) (.*)", line):
@@ -133,23 +179,24 @@ def parse(md: str):
         i += 1
 
 
-def build_txt(md: str, words: dict[str, str]) -> str:
+def build_txt(md: str, words: dict[str, str], guide: bool) -> str:
     out: list[str] = []
     for line in title_page(md):
-        if line == "|":
+        if line.startswith("|"):
             out.append("")
         else:
             out.append(line[1:].rjust(78) if line.startswith(">") else line.center(78).rstrip())
     out += ["", "", words["toc"], ""]
     blocks = list(parse(md))
     for kind, payload in blocks:
-        if kind in ("h1", "h2", "h3"):
-            text = plain(payload).upper() if kind == "h1" else plain(payload)
+        if kind in ("h1", "h2", "h3") and in_contents(payload):
+            text = plain(payload).upper() if kind == "h1" and guide else plain(payload)
             out.append("  " * (int(kind[1]) - 1) + text)
     out.append("")
-    figure = table = 0
+    numbers = Numbering(words, guide)
     for kind, payload in blocks:
         if kind == "h1":
+            numbers.heading(payload)
             out += ["", "", plain(payload).upper(), "=" * min(len(payload), 78), ""]
         elif kind == "h2":
             out += ["", plain(payload), "-" * min(len(payload), 78)]
@@ -158,8 +205,7 @@ def build_txt(md: str, words: dict[str, str]) -> str:
         elif kind == "code":
             out += [""] + ["    " + l for l in clean(payload).splitlines()] + [""]
         elif kind == "tcaption":
-            table += 1
-            out += ["", f"{words['table']} {LAB}.{table} - {plain(payload)}"]
+            out += ["", numbers.caption("table", plain(payload))]
         elif kind == "table":
             widths = [max(len(plain(r[c])) if c < len(r) else 0 for r in payload) for c in range(len(payload[0]))]
             for n, row in enumerate(payload):
@@ -168,13 +214,17 @@ def build_txt(md: str, words: dict[str, str]) -> str:
                     out.append("  " + "-+-".join("-" * w for w in widths))
             out.append("")
         elif kind == "image":
-            figure += 1
-            out += ["", f"[{words['figure']} {LAB}.{figure} - {payload[0]}; {words['file']} docs/lab5/{payload[1]}]", ""]
+            out += ["", f"[{numbers.caption('figure', payload[0])}; {words['file']} docs/lab5/{payload[1]}]", ""]
         elif kind in ("quote", "item"):
             out.append("  " + plain(payload))
         else:
             out.append(plain(payload))
     return "\n".join(out).strip() + "\n"
+
+
+def in_contents(heading: str) -> bool:
+    """The contents list an appendix as one line, without its subsections (as in reports No. 2-4)."""
+    return not re.match(r"[А-Я]\.\d", heading)
 
 
 def column_widths(rows: list[list[str]], width: float) -> list[float]:
@@ -196,17 +246,30 @@ class ReportDoc(BaseDocTemplate):
     def afterFlowable(self, flowable):
         level = getattr(flowable, "toc_level", None)
         if level is not None:
-            text = flowable.getPlainText()
+            text = flowable.toc_text or flowable.getPlainText()
             key = f"h{id(flowable)}"
             self.canv.bookmarkPage(key)
             self.canv.addOutlineEntry(text, key, level=level, closed=level > 0)
-            self.notify("TOCEntry", (level, text, self.page, key))
+            if in_contents(text):
+                self.notify("TOCEntry", (level, text, self.page, key))
 
 
 def link_text(md: str) -> str:
     """[text](target) -> text and <url> -> url: relative links do not work outside the repository."""
     md = re.sub(r"(?<!!)\[([^\]\n]+)\]\([^)\n]+\)", r"\1", md)
     return re.sub(r"<(https?://[^>\n]+)>", r"\1", md)
+
+
+def no_break(text: str) -> str:
+    """Keep "рисунку 2.1" together and do not start a line with a dash."""
+    text = re.sub(r"\b((?:рисун|таблиц|додат|рядк|розділ)\w*|№) (?=[\dА-В])", "\\1\u00a0", text)
+    return text.replace(" – ", "\u00a0– ")
+
+
+def link_urls(markup: str) -> str:
+    """Active links in the report look as in the previous reports."""
+    return re.sub(r"https?://[^\s<]+", lambda m: f'<link href="{m.group(0)}" color="#1155CC"><u>{m.group(0)}</u></link>'
+                  if "localhost" not in m.group(0) else m.group(0), markup)
 
 
 def build_pdf(md: str, target: Path, font_dir: Path, guide: bool = False) -> None:
@@ -216,6 +279,7 @@ def build_pdf(md: str, target: Path, font_dir: Path, guide: bool = False) -> Non
     pdfmetrics.registerFont(TTFont("Body-Italic", str(font_dir / "timesi.ttf")))
     pdfmetrics.registerFont(TTFont("Body-BoldItalic", str(font_dir / "timesbi.ttf")))
     pdfmetrics.registerFont(TTFont("Mono", str(font_dir / "consola.ttf")))
+    pdfmetrics.registerFont(TTFont("Mono-Bold", str(font_dir / "consolab.ttf")))
     pdfmetrics.registerFontFamily("Body", normal="Body", bold="Body-Bold", italic="Body-Italic",
                                   boldItalic="Body-BoldItalic")
 
@@ -263,17 +327,37 @@ def build_pdf(md: str, target: Path, font_dir: Path, guide: bool = False) -> Non
         styles["quote"].borderPadding, styles["quote"].spaceBefore, styles["quote"].spaceAfter = 5, 10, 12
         styles["code"].fontSize, styles["code"].leading = 8.5, 11
         base.fontSize, base.leading, base.firstLineIndent, base.alignment, base.spaceAfter = 12, 15, 0, 0, 5
-    left, right, top, bottom = (2 * cm if guide else 3 * cm), 1.5 * cm, 2 * cm, 2 * cm
+    else:  # measured in the submitted reports No. 2-4
+        base.leading, base.firstLineIndent = LINE, INDENT
+        base.allowWidows = base.allowOrphans = 0  # no single line of a paragraph at a page edge
+        for name, style in styles.items():
+            if name not in ("cell", "cellh", "code"):
+                style.leading = LINE
+        for name in ("h1", "toc_title", "cellh"):
+            styles[name].fontName = "Body"
+        styles["cellh"].alignment = 0
+        for name in ("h1", "h2", "h3", "caption", "tcaption"):
+            styles[name].spaceBefore = styles[name].spaceAfter = LINE
+        for name in ("h2", "h3", "tcaption", "ref"):
+            styles[name].firstLineIndent = INDENT
+        styles["h1"].spaceBefore = 0
+        styles["caption"].spaceBefore, styles["tcaption"].spaceAfter = 6, 6
+        styles["ref"].leftIndent, styles["ref"].alignment = 0, TA_JUSTIFY
+        styles["title_b"].spaceAfter = 12.7
+        styles["toc_title"].spaceAfter = 12
+        styles["code"] = ParagraphStyle("code", fontName="Mono-Bold", fontSize=9, leading=11, leftIndent=INDENT,
+                                        spaceBefore=12, spaceAfter=16)
+    left, right, top, bottom = (2 * cm, 1.5 * cm, 2 * cm, 2 * cm) if guide else (2.5 * cm, 1 * cm, 2.14 * cm, 2 * cm)
     width = A4[0] - left - right
     height = A4[1] - top - bottom
     lw, lh = landscape(A4)
     l_width, l_height = lw - 4 * cm, lh - 3.5 * cm
 
     story: list = []
-    # Title page (Lab 3 layout): ministry, university, department, topic, author, reviewer, city and year.
+    # Title page: ministry, university, department, topic, author, reviewer, city and year.
     for line in title_page(md):
-        if line == "|":
-            story.append(Spacer(1, 2.2 * cm))
+        if line.startswith("|"):
+            story.append(Spacer(1, float(line[1:] or 2.2) * cm))
         elif line.startswith(">"):
             story.append(Paragraph(escape(line[1:]), styles["title_r"]))
         elif line.isupper():
@@ -283,42 +367,76 @@ def build_pdf(md: str, target: Path, font_dir: Path, guide: bool = False) -> Non
     story.append(PageBreak())
 
     toc = TableOfContents(dotsMinLevel=0)
+    step = (0.6 if guide else 0.63) * cm
     toc.levelStyles = [
-        ParagraphStyle("toc0", parent=base, leading=17, firstLineIndent=0, leftIndent=0, alignment=0),
-        ParagraphStyle("toc1", parent=base, leading=17, firstLineIndent=0, leftIndent=0.6 * cm, alignment=0),
-        ParagraphStyle("toc2", parent=base, leading=17, firstLineIndent=0, leftIndent=1.2 * cm, alignment=0),
+        ParagraphStyle("toc0", parent=base, leading=17 if guide else 19.1, firstLineIndent=0, leftIndent=0, alignment=0),
+        ParagraphStyle("toc1", parent=base, leading=17 if guide else 19.1, firstLineIndent=0, leftIndent=step, alignment=0),
+        ParagraphStyle("toc2", parent=base, leading=17 if guide else 19.1, firstLineIndent=0, leftIndent=2 * step, alignment=0),
     ]
+    if not guide:
+        toc.tableStyle = TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                     ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0),
+                                     ("BOTTOMPADDING", (0, 0), (-1, -1), 0)])
     story += [Paragraph(words["toc"], styles["toc_title"]), toc]
 
-    figure = table = 0
+    numbers = Numbering(words, guide)
+    # In the report file names stay in the text typeface, as in the previous reports.
+    markup = inline_markup if guide else lambda text: inline_markup(no_break(re.sub(r"`([^`]+)`", r"\1", text)))
+    blocks = list(parse(md))
     pending_tcaption: Paragraph | None = None
     back_to_portrait: list = []
-    for kind, payload in parse(md):
+    for index, (kind, payload) in enumerate(blocks):
+        following = blocks[index + 1][0] if index + 1 < len(blocks) else ""
         if kind in ("h1", "h2", "h3"):
-            text = payload.upper() if kind == "h1" else payload
-            para = Paragraph(inline_markup(text), styles[kind])
-            para.toc_level = int(kind[1]) - 1
-            # Sections follow one another; only the first one and the appendices start a new page.
-            if kind == "h1" and (guide or re.match(r"(1|21) ", payload)):
-                story.append(PageBreak())
+            text = inline_markup(payload.upper() if kind == "h1" else payload)
+            style = styles[kind]
+            if kind == "h1":
+                numbers.heading(payload)
+                if not guide and appendix(payload):
+                    letter, title = appendix(payload)
+                    text = f"ДОДАТОК {letter}<br/>{inline_markup(title)}"
+                if story[-2:] == back_to_portrait and back_to_portrait:
+                    pass  # the landscape page has already been closed with a page break
+                else:
+                    story.append(PageBreak())
+            if not guide and following in ("h2", "h3"):  # no empty line between adjacent headings
+                style = ParagraphStyle(kind + "t", parent=style, spaceAfter=0)
+            if not guide and index and blocks[index - 1][0] in ("h1", "h2"):
+                style = ParagraphStyle(kind + "f", parent=style, spaceBefore=0)
+            para = Paragraph(text, style)
+            para.toc_level, para.toc_text = int(kind[1]) - 1, "" if guide else plain(payload)
             story.append(para)
         elif kind == "para":
-            story.append(Paragraph(inline_markup(payload), base))
+            style = base
+            if not guide and following == "code":  # the introduction stays with its code
+                style = ParagraphStyle("lead", parent=base, keepWithNext=1,
+                                       alignment=0 if len(payload) < 160 else TA_JUSTIFY)
+            text = markup(payload)
+            if not guide:
+                text = link_urls(text)
+            story.append(Paragraph(text, style))
         elif kind == "item":
             text = re.sub(r"^(\*|\d+\.) ", "", payload)
             bullet = "–" if payload.startswith("*") else payload.split(" ", 1)[0]
             style = styles["ref"] if "URL:" in text else styles["item"]  # justified URLs leave wide gaps
-            story.append(Paragraph(inline_markup(text), style, bulletText=bullet))
+            if guide or style is styles["item"]:
+                story.append(Paragraph(markup(text), style, bulletText=bullet))
+            else:
+                story.append(Paragraph(f"{bullet} &nbsp;&nbsp;{link_urls(markup(text))}", style))
         elif kind == "quote":
             story.append(Paragraph(inline_markup(payload), styles["quote"]))
         elif kind == "code":
-            story.append(Preformatted(clean(payload), styles["code"], maxLineLength=100 if guide else 104, newLineChars="    "))
+            if guide:
+                code = Preformatted(clean(payload), styles["code"], maxLineLength=100, newLineChars="    ")
+            else:
+                limit = int((width - INDENT) / pdfmetrics.stringWidth("0", "Mono-Bold", styles["code"].fontSize))
+                code = Preformatted(wrap_code(clean(payload), limit), styles["code"])
+            story.append(code)
         elif kind == "tcaption":
-            table += 1
-            pending_tcaption = Paragraph(f"{words['table']} {LAB}.{table} - {inline_markup(payload)}", styles["tcaption"])
+            pending_tcaption = Paragraph(numbers.caption("table", markup(payload)), styles["tcaption"])
         elif kind == "table":
-            head = [Paragraph(inline_markup(c), styles["cellh"]) for c in payload[0]]
-            data = [head] + [[Paragraph(inline_markup(c), styles["cell"]) for c in row] for row in payload[1:]]
+            head = [Paragraph(markup(c), styles["cellh"]) for c in payload[0]]
+            data = [head] + [[Paragraph(markup(c), styles["cell"]) for c in row] for row in payload[1:]]
             t = Table(data, colWidths=column_widths(payload, width), repeatRows=1)
             t.setStyle(TableStyle([
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
@@ -327,14 +445,13 @@ def build_pdf(md: str, target: Path, font_dir: Path, guide: bool = False) -> Non
             if pending_tcaption is not None:
                 story.append(pending_tcaption)
                 pending_tcaption = None
-            story += [t, Spacer(1, 8)]
+            story += [t, Spacer(1, 8 if guide else LINE)]
         elif kind == "image":
-            caption, rel, wide = payload
+            caption, rel, option = payload
             path = DOC_DIR / rel
             iw, ih = ImageReader(str(path)).getSize()
-            figure += 1
-            cap = Paragraph(f"{words['figure']} {LAB}.{figure} - {escape(caption)}", styles["caption"])
-            if wide:
+            cap = Paragraph(numbers.caption("figure", escape(caption)), styles["caption"])
+            if option == "landscape":
                 scale = min(l_width / iw, (l_height - 1.5 * cm) / ih)
                 block = KeepTogether([Image(str(path), iw * scale, ih * scale), cap])
                 if back_to_portrait and story[-2:] == back_to_portrait:
@@ -347,20 +464,23 @@ def build_pdf(md: str, target: Path, font_dir: Path, guide: bool = False) -> Non
                 back_to_portrait = [NextPageTemplate("portrait"), PageBreak()]
                 story += back_to_portrait
             else:
-                scale = min(width / iw, (12 if guide else 16.5) * cm / ih)
-                story.append(KeepTogether([Image(str(path), iw * scale, ih * scale), cap]))
+                scale = min(width / iw, (float(option[2:]) if option else 12 if guide else 16.5) * cm / ih)
+                gap: list[Flowable] = [] if guide else [Spacer(1, LINE / 2)]
+                story.append(KeepTogether([*gap, Image(str(path), iw * scale, ih * scale), cap]))
 
     def page_number(canvas, doc):
-        if doc.page > 1:  # no number on the title page, as in the Lab 3 report
+        if doc.page > 1:  # no number on the title page
             canvas.setFont("Body", 14)
             w, h = canvas._pagesize
-            canvas.drawRightString(w - 1.5 * cm, h - 1.2 * cm, str(doc.page))
+            x, y = (1.5 * cm, 1.2 * cm) if guide else (right, 1.73 * cm)
+            canvas.drawRightString(w - x, h - y, str(doc.page))
 
     doc = ReportDoc(str(target), pagesize=A4, leftMargin=left, rightMargin=right, topMargin=top,
                     bottomMargin=bottom, title=TITLES[target.stem],
                     author=words["author"])
+    pad = {} if guide else dict(leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     doc.addPageTemplates([
-        PageTemplate("portrait", [Frame(left, bottom, width, height, id="p")], pagesize=A4, onPage=page_number),
+        PageTemplate("portrait", [Frame(left, bottom, width, height, id="p", **pad)], pagesize=A4, onPage=page_number),
         PageTemplate("landscape", [Frame(2 * cm, 1.5 * cm, l_width, l_height, id="l")],
                      pagesize=landscape(A4), onPage=page_number),
     ])
@@ -376,7 +496,7 @@ def main() -> None:
     md = (DOC_DIR / f"{args.doc}.md").read_text(encoding="utf-8")
     if guide:
         md = link_text(md)
-    (DOC_DIR / f"{args.doc}.txt").write_text(build_txt(md, WORDS[args.doc]), encoding="utf-8", newline="\n")
+    (DOC_DIR / f"{args.doc}.txt").write_text(build_txt(md, WORDS[args.doc], guide), encoding="utf-8", newline="\n")
     build_pdf(md, DOC_DIR / f"{args.doc}.pdf", Path(args.font_dir), guide)
     print(f"{args.doc}.txt and {args.doc}.pdf written to", DOC_DIR)
 

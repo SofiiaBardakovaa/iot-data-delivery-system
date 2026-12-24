@@ -65,7 +65,7 @@ a substituted provider.
 | `collected_at` without a time zone caused 500 | 422 response |
 | the 422 response returned the submitted password | the `input` field was removed |
 | the ESP32 console echoed `config set wifi_pass …` and `device_pass …` in plain text; the server response to a failed sign-in was printed unprocessed | masking in the command echo and error messages; 6 tests in `test_config_sensors`; confirmed on the board by the user on 24.12.2026 |
-| the QR scanner opened sideways and off-centre on a Xiaomi 13 (the library screen is locked to landscape and ignores the system bars) | own full-screen scanner; 2 layout tests; version 1.1.0 not yet verified on the phone |
+| the QR scanner opened sideways and off-centre on a Xiaomi 13 (the library screen is locked to landscape and ignores the system bars) | own full-screen scanner; 2 layout tests; the scanner of version 1.1.0 is not yet verified on the phone |
 | the application showed the server form on every start | sign-in once, encrypted storage, sign-out; 11 tests in `AccountTest` |
 | the `api` container kept restarting on an old image | rebuild |
 
@@ -85,7 +85,7 @@ a duplicate. This was a four-minute run, so it does not replace checks H2–H4.
 | H2 | switch to offline for 2 min, switch back | the queue is sent without duplicates | not performed |
 | H3 | press EN while offline | the queue is kept | not performed |
 | H4 | observe the BH1750 for at least 10 min | stable readings; the sensor connection was intermittent before | not performed |
-| H0 | install the APK on a phone and open it; run `:app:connectedDebugAndroidTest` | the application works, the device tests pass | partly: version 1.0.0 was opened on a Xiaomi 13 by the user; version 1.1.0 and the device tests not performed |
+| H0 | install the APK on a phone and open it; run `:app:connectedDebugAndroidTest` | the application works, the device tests pass | partly: version 1.0.0 was opened on a Xiaomi 13 by the user; version 1.1.0 was installed on it on 24.12.2026, starts and shows the sign-in screen ([screenshot](screenshots/android_sign_in.png)), and the phone reaches the server; signing in, scanning and the device tests not performed |
 | H5 | flash `esp32dev_ble`, find the service with a phone | the device is visible, INFO contains the correct UID | not performed |
 | H6 | read the queue with the application, break the connection midway, repeat | all records on the phone without duplicates | not performed |
 | H7 | send to the server, repeat the visit | the ESP32 queue has become shorter | not performed |
