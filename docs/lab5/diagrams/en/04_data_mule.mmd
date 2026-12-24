@@ -1,0 +1,22 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+sequenceDiagram
+    participant E as ESP32
+    participant A as Android
+    participant S as Backend API
+    A->>E: connection, INFO, AUTH (HMAC)
+    A->>E: CONFIRM for those already delivered
+    E->>E: delete from LittleFS
+    A->>E: LIST
+    loop each record
+        E-->>A: CHUNK parts
+        A->>A: check CRC-32, store in Room
+        A->>E: RECEIVED (the record stays in the queue)
+    end
+    E-->>A: LIST_END
+    Note over A,S: when the Internet is available
+    A->>S: POST /sync/sessions
+    A->>S: POST /sync/sessions/id/messages
+    S-->>A: accepted or duplicate
+    A->>S: POST /telemetry/id/ack
+    A->>A: state SYNCED
+    A->>S: POST /sync/sessions/id/complete

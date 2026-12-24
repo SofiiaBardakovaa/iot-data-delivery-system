@@ -1,0 +1,14 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+flowchart TB
+    subgraph ESP["ESP32"]
+        SM["SensorManager"] --> MQ["MessageQueue<br/>LittleFS /q"]
+        MQ --> DM["DeliveryManager"]
+        NM["NetworkManager"] --> DM
+        DM --> AC["ApiClient"]
+    end
+    subgraph SRV["Backend"]
+        R["Маршрути<br/>JWT, RBAC, Pydantic"] --> T["TelemetryService<br/>дедуплікація, ACK"]
+        T --> RP["TelemetryRepository"]
+    end
+    AC -- "POST /telemetry<br/>POST /telemetry/id/ack" --> R
+    RP --> DB[("telemetry_messages<br/>delivery_attempts")]

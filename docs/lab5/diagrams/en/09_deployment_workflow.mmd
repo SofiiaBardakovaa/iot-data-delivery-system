@@ -1,0 +1,10 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+flowchart TB
+    A["python scripts/init_env.py<br/>secrets in .env"] --> B["docker compose up -d<br/>--build --wait"]
+    B --> C["db: healthcheck pg_isready"]
+    C --> D["api: alembic upgrade head"]
+    D --> F{"/ready = 200?"}
+    F -- "yes" --> G["web: start nginx"]
+    F -- "no" --> H["log:<br/>docker compose logs api"]
+    G --> I["First administrator:<br/>bootstrap_accounts"]
+    I --> J["Device registration and<br/>ESP32 configuration"]

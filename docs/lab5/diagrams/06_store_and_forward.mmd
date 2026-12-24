@@ -1,0 +1,19 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+sequenceDiagram
+    participant E as ESP32
+    participant S as Backend API
+    Note over E,S: мережа недоступна
+    loop вимірювання
+        E->>E: запис у LittleFS
+    end
+    E-xS: спроба передавання
+    E->>E: пауза зростає експоненційно, плюс jitter
+    Note over E,S: мережа відновлена
+    E->>S: POST telemetry (найстаріше повідомлення)
+    S--xE: відповідь втрачено
+    E->>S: повтор з тим самим message_uid
+    S->>S: UID уже є, другий запис не створюється
+    S-->>E: 200 OK, is_duplicate = true
+    E->>S: ACK
+    S-->>E: 200 OK
+    E->>E: видалення запису, наступне повідомлення

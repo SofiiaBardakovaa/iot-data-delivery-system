@@ -1,0 +1,16 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+flowchart TB
+    LAN["Локальна мережа:<br/>браузер, ESP32, телефон"]
+    ADM["Інструменти на комп'ютері"]
+    subgraph NET["Мережа Compose iot-net"]
+        WEB["web<br/>nginx, порт 8080<br/>користувач 101"]
+        API["api<br/>uvicorn, порт 8000<br/>користувач 10001"]
+        DB["db<br/>postgres:16-alpine<br/>порт 5432"]
+    end
+    VOL[("Том postgres_data")]
+    LAN -- ":3000" --> WEB
+    LAN -- ":8000" --> API
+    ADM -- "127.0.0.1:5432" --> DB
+    WEB -- "http://api:8000" --> API
+    API -- "db:5432" --> DB
+    DB --- VOL

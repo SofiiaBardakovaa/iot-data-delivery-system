@@ -1,0 +1,54 @@
+{
+  "simulated_iot_client": true,
+  "executed_at": "2026-12-24T00:59:05+00:00",
+  "results": [
+    {
+      "id": "1",
+      "name": "Normal delivery",
+      "expected": "All measurements stored and acknowledged",
+      "actual": "20 of 20 messages stored and acknowledged; the local queue is empty",
+      "status": "PASS",
+      "seconds": 1.6
+    },
+    {
+      "id": "2",
+      "name": "Connection loss",
+      "expected": "Data is buffered locally, pauses grow",
+      "actual": "API stopped; 5 attempts failed, pauses 0.09, 0.21, 0.45, 0.70, 0.94 s; 12 messages kept, queue and UIDs unchanged after a “reboot”",
+      "status": "PASS",
+      "seconds": 0
+    },
+    {
+      "id": "3",
+      "name": "Delivery recovery",
+      "expected": "All buffered data delivered without loss or duplicates",
+      "actual": "After the API restart the queue was sent (repeated errors: 0); 15 of 15 on the server, all acknowledged",
+      "status": "PASS",
+      "seconds": 6.9
+    },
+    {
+      "id": "4",
+      "name": "Retransmission",
+      "expected": "Network errors do not create duplicates",
+      "actual": "A dropped connection, a timeout after the write and two HTTP 503 were overcome with 4 retries; 1 duplicate recognized; 10 parallel POSTs created 1 record; a repeated ACK is safe",
+      "status": "PASS",
+      "seconds": 2.6
+    },
+    {
+      "id": "5",
+      "name": "Administration and RBAC",
+      "expected": "Operations completed and logged, no excess permissions",
+      "actual": "User created, role changed, account blocked (old token rejected); viewer gets 403; 5 audit log entries, none contains the password",
+      "status": "PASS",
+      "seconds": 1.0
+    },
+    {
+      "id": "7",
+      "name": "Analytics and LLM",
+      "expected": "Aggregates are correct, a missing LLM does not affect operation",
+      "actual": "Average temperature 23.0 °C and maximum light level 300 lx match the manual calculation; LLM without a provider: “failed”, the rest of the system works",
+      "status": "PASS",
+      "seconds": 0.8
+    }
+  ]
+}

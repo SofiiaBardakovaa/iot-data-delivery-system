@@ -1,0 +1,22 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+sequenceDiagram
+    participant E as ESP32
+    participant A as Android
+    participant S as Backend API
+    A->>E: з'єднання, INFO, AUTH (HMAC)
+    A->>E: CONFIRM для вже доставлених
+    E->>E: видалення з LittleFS
+    A->>E: LIST
+    loop кожен запис
+        E-->>A: частини CHUNK
+        A->>A: перевірка CRC-32, запис у Room
+        A->>E: RECEIVED (запис лишається в черзі)
+    end
+    E-->>A: LIST_END
+    Note over A,S: коли з'явиться Інтернет
+    A->>S: POST /sync/sessions
+    A->>S: POST /sync/sessions/id/messages
+    S-->>A: accepted або duplicate
+    A->>S: POST /telemetry/id/ack
+    A->>A: стан SYNCED
+    A->>S: POST /sync/sessions/id/complete

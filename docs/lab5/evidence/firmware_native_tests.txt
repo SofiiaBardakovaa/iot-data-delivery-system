@@ -1,0 +1,61 @@
+test/test_delivery_logic/test_main.cpp:109:test_backoff_ceiling_grows_exponentially_and_saturates:PASS
+test/test_delivery_logic/test_main.cpp:110:test_backoff_jitter_stays_within_half_and_full_ceiling:PASS
+test/test_delivery_logic/test_main.cpp:111:test_backoff_jitter_differs_for_different_random_values:PASS
+test/test_delivery_logic/test_main.cpp:112:test_submit_201_accepted_releases_message:PASS
+test/test_delivery_logic/test_main.cpp:113:test_submit_200_duplicate_releases_message:PASS
+test/test_delivery_logic/test_main.cpp:114:test_submit_success_without_valid_body_is_not_trusted:PASS
+test/test_delivery_logic/test_main.cpp:115:test_submit_network_errors_and_5xx_are_transient:PASS
+test/test_delivery_logic/test_main.cpp:116:test_submit_auth_and_configuration_errors_keep_data:PASS
+test/test_delivery_logic/test_main.cpp:117:test_submit_validation_errors_are_permanent:PASS
+test/test_delivery_logic/test_main.cpp:118:test_ack_classification:PASS
+test/test_delivery_logic/test_main.cpp:119:test_iso8601_formatting:PASS
+test/test_delivery_logic/test_main.cpp:120:test_clock_plausibility_rejects_unsynchronized_time:PASS
+------------ native:test_delivery_logic [PASSED] Took 10.55 seconds ------------
+test/test_config_sensors/test_main.cpp:230:test_default_numeric_values_are_valid:PASS
+test/test_config_sensors/test_main.cpp:231:test_missing_or_invalid_values_are_reported:PASS
+test/test_config_sensors/test_main.cpp:232:test_set_and_get_fields_roundtrip_like_nvs:PASS
+test/test_config_sensors/test_main.cpp:233:test_invalid_field_input_is_refused:PASS
+test/test_config_sensors/test_main.cpp:234:test_secrets_are_masked_for_display:PASS
+test/test_config_sensors/test_main.cpp:235:test_echo_masks_passwords:PASS
+test/test_config_sensors/test_main.cpp:236:test_echo_keeps_non_sensitive_values:PASS
+test/test_config_sensors/test_main.cpp:237:test_mistyped_password_commands_do_not_leak:PASS
+test/test_config_sensors/test_main.cpp:238:test_masking_does_not_change_the_stored_password:PASS
+test/test_config_sensors/test_main.cpp:239:test_validation_errors_do_not_contain_passwords:PASS
+test/test_config_sensors/test_main.cpp:240:test_server_replies_are_redacted:PASS
+test/test_config_sensors/test_main.cpp:241:test_sensor_values_are_validated:PASS
+test/test_config_sensors/test_main.cpp:242:test_rounding_for_json:PASS
+test/test_config_sensors/test_main.cpp:243:test_switch_initial_state_is_taken_immediately:PASS
+test/test_config_sensors/test_main.cpp:244:test_switch_bounce_is_filtered:PASS
+test/test_config_sensors/test_main.cpp:245:test_switch_works_across_millis_overflow:PASS
+test/test_config_sensors/test_main.cpp:246:test_switch_interpretation_is_configurable:PASS
+------------ native:test_config_sensors [PASSED] Took 1.35 seconds ------------
+test/test_ble_mule/test_main.cpp:234:test_crypto_matches_published_vectors:PASS
+test/test_ble_mule/test_main.cpp:235:test_commands_require_authentication:PASS
+test/test_ble_mule/test_main.cpp:236:test_proof_cannot_be_replayed_in_the_next_connection:PASS
+test/test_ble_mule/test_main.cpp:237:test_unprovisioned_key_never_authenticates:PASS
+test/test_ble_mule/test_main.cpp:238:test_records_are_chunked_and_verifiable_for_every_mtu:PASS
+test/test_ble_mule/test_main.cpp:239:test_listing_is_paged_with_a_cursor:PASS
+test/test_ble_mule/test_main.cpp:240:test_received_keeps_the_record_and_confirm_deletes_it:PASS
+test/test_ble_mule/test_main.cpp:241:test_confirm_for_a_reused_key_does_not_delete_a_new_record:PASS
+test/test_ble_mule/test_main.cpp:242:test_records_without_time_are_reported_not_sent:PASS
+test/test_ble_mule/test_main.cpp:243:test_full_transport_buffer_does_not_lose_frames:PASS
+test/test_ble_mule/test_main.cpp:244:test_disconnect_during_transfer_keeps_queue_and_requires_new_auth:PASS
+test/test_ble_mule/test_main.cpp:245:test_malformed_commands_are_rejected:PASS
+--------------- native:test_ble_mule [PASSED] Took 2.26 seconds ---------------
+test/test_store_and_forward/test_main.cpp:291:test_message_uid_format_matches_backend_pattern:PASS
+test/test_store_and_forward/test_main.cpp:292:test_record_roundtrip_preserves_all_fields:PASS
+test/test_store_and_forward/test_main.cpp:293:test_corrupted_records_are_detected:PASS
+test/test_store_and_forward/test_main.cpp:294:test_telemetry_payload_matches_backend_schema:PASS
+test/test_store_and_forward/test_main.cpp:295:test_retry_payload_keeps_uid_and_reports_backoff:PASS
+test/test_store_and_forward/test_main.cpp:296:test_parse_backend_responses:PASS
+test/test_store_and_forward/test_main.cpp:297:test_event_payload:PASS
+test/test_store_and_forward/test_main.cpp:298:test_queue_is_fifo_and_removes_only_confirmed_messages:PASS
+test/test_store_and_forward/test_main.cpp:299:test_queue_survives_reboot_and_keeps_uid_and_attempts:PASS
+test/test_store_and_forward/test_main.cpp:300:test_queue_capacity_never_overwrites_old_data:PASS
+test/test_store_and_forward/test_main.cpp:301:test_queue_reports_storage_errors:PASS
+test/test_store_and_forward/test_main.cpp:302:test_corrupted_record_is_quarantined_not_deleted:PASS
+test/test_store_and_forward/test_main.cpp:303:test_interrupted_atomic_write_is_recovered:PASS
+test/test_store_and_forward/test_main.cpp:304:test_permanently_rejected_record_moves_to_rej:PASS
+test/test_store_and_forward/test_main.cpp:305:test_timestamps_are_resolved_from_uptime_of_same_boot:PASS
+----------- native:test_store_and_forward [PASSED] Took 1.72 seconds -----------
+================= 56 test cases: 56 succeeded in 00:00:15.880 =================

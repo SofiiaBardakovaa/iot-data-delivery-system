@@ -1,0 +1,10 @@
+Processing esp32dev (platform: espressif32; board: esp32dev; framework: arduino)
+RAM:   [=         ]  14.7% (used 48212 bytes from 327680 bytes)
+Flash: [========  ]  80.2% (used 1050657 bytes from 1310720 bytes)
+========================= [SUCCESS] Took 16.49 seconds =========================
+Processing esp32dev_ble (platform: espressif32; board: esp32dev; framework: arduino)
+RAM:   [==        ]  17.5% (used 57488 bytes from 327680 bytes)
+Flash: [==========]  96.9% (used 1269917 bytes from 1310720 bytes)
+========================= [SUCCESS] Took 20.51 seconds =========================
+esp32dev       SUCCESS   00:00:16.489
+esp32dev_ble   SUCCESS   00:00:20.507

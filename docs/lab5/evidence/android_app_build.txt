@@ -1,0 +1,17 @@
+w: file:///D:/university/3_course_1st_semester/AtRK/lab1/android/core/src/main/kotlin/ua/nure/iotmule/core/SyncEngine.kt:59:13 Unused return value of 'runCatching'.
+> Task :app:kspDebugKotlin
+> Task :app:compileDebugKotlin
+w: file:///D:/university/3_course_1st_semester/AtRK/lab1/android/app/src/main/kotlin/ua/nure/iotmule/ble/AndroidBleLink.kt:115:20 This is a delicate API and its use requires care. Make sure you fully read and understand documentation of the declaration that is marked as a delicate API.
+w: file:///D:/university/3_course_1st_semester/AtRK/lab1/android/app/src/main/kotlin/ua/nure/iotmule/ble/AndroidBleLink.kt:140:23 'fun connectGatt(p0: Context!, p1: Boolean, p2: BluetoothGattCallback!, p3: Int): BluetoothGatt!' is deprecated. Deprecated in Java.
+> Task :app:assembleDebug
+> Task :app:compileDebugAndroidTestKotlin
+> Task :app:testDebugUnitTest
+> Task :app:lintDebug
+BUILD SUCCESSFUL in 44s
+87 actionable tasks: 87 executed
+ScanFrameTest: tests="2" skipped="0" failures="0"
+app-debug.apk: 12845630 bytes, sha256 a7c2a8f444f189246c66b55c71a8181a4174370530117a8755bd137bc50c1c82
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+lint: 0 errors, 6 warnings
+Not installed and not run on a phone or emulator. RoomMessageStoreTest and AccountStorageTest compiled only.

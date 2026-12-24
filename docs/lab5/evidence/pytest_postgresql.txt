@@ -1,0 +1,5 @@
+tests/test_concurrency.py::test_parallel_ingestion_updates_counters_atomically PASSED [ 25%]
+tests/test_concurrency.py::test_parallel_duplicate_uid_creates_only_one_message PASSED [ 50%]
+tests/test_concurrency.py::test_ingestion_racing_with_session_completion PASSED [ 75%]
+tests/test_concurrency.py::test_parallel_duplicates_and_acknowledgements_do_not_conflict PASSED [100%]
+======================== 4 passed, 1 warning in 0.95s =========================

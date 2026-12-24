@@ -1,0 +1,15 @@
+ ✓ src/lib/lib.test.ts > formatting > shows at most two duration units 3ms
+ ✓ src/lib/lib.test.ts > formatting > never reports a negative delay when device clocks drift 0ms
+ ✓ src/lib/lib.test.ts > formatting > distinguishes zero from missing data 4ms
+ ✓ src/lib/lib.test.ts > query string > drops empty filters but keeps zero 0ms
+ ✓ src/lib/lib.test.ts > permissions mirror require_roles() on the server > limits administration to admin 1ms
+ ✓ src/lib/lib.test.ts > permissions mirror require_roles() on the server > lets the operator change device state and use LLM, the viewer only read 0ms
+ ✓ src/app.test.tsx > authentication > shows a readable error and stores no token after a wrong password 413ms
+ ✓ src/app.test.tsx > authentication > refuses a DEVICE account 308ms
+ ✓ src/app.test.tsx > authentication > returns to the login page when the token expires 41ms
+ ✓ src/app.test.tsx > role-dependent interface > hides administration from a viewer, including direct links 58ms
+ ✓ src/app.test.tsx > role-dependent interface > lets an operator change the state but not deactivate a device 41ms
+ ✓ src/app.test.tsx > destructive actions and errors > sends DELETE only after confirmation, with the JWT 138ms
+ ✓ src/app.test.tsx > destructive actions and errors > explains an unavailable server and offers a retry 48ms
+ Test Files  2 passed (2)
+      Tests  13 passed (13)

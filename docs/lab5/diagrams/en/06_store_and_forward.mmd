@@ -1,0 +1,19 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+sequenceDiagram
+    participant E as ESP32
+    participant S as Backend API
+    Note over E,S: network unavailable
+    loop readings
+        E->>E: write to LittleFS
+    end
+    E-xS: transmission attempt
+    E->>E: pause grows exponentially, plus jitter
+    Note over E,S: network restored
+    E->>S: POST telemetry (oldest message)
+    S--xE: response lost
+    E->>S: retry with the same message_uid
+    S->>S: UID exists, no second record is created
+    S-->>E: 200 OK, is_duplicate = true
+    E->>S: ACK
+    S-->>E: 200 OK
+    E->>E: delete the record, next message

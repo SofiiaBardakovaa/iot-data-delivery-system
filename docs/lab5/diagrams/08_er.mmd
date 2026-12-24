@@ -1,0 +1,65 @@
+%%{init: {'theme':'neutral','er':{'fontSize':20,'entityPadding':6,'minEntityWidth':60,'nodeSpacing':25,'rankSpacing':50},'themeVariables':{'fontSize':'20px'}}}%%
+erDiagram
+    devices ||--o{ telemetry_messages : "надсилає"
+    devices ||--o{ connection_events : "має"
+    devices ||--o{ synchronization_sessions : "має"
+    devices ||--o{ llm_analyses : "аналізується"
+    devices |o--o{ users : "акаунт device"
+    synchronization_sessions |o--o{ telemetry_messages : "містить"
+    telemetry_messages ||--o{ delivery_attempts : "має"
+    users |o--o{ audit_logs : "виконує"
+    users |o--o{ system_settings : "змінює"
+    devices {
+        uuid id PK
+        string device_uid UK
+        string status
+        datetime last_seen_at
+    }
+    telemetry_messages {
+        uuid id PK
+        string message_uid UK
+        uuid device_id FK
+        uuid sync_session_id FK
+        float temperature
+        float light_level
+        string delivery_status
+        datetime collected_at
+    }
+    delivery_attempts {
+        uuid id PK
+        uuid message_id FK
+        int attempt_number
+        string result
+    }
+    connection_events {
+        uuid id PK
+        uuid device_id FK
+        string event_type
+    }
+    synchronization_sessions {
+        uuid id PK
+        uuid device_id FK
+        string status
+        int messages_received
+    }
+    llm_analyses {
+        uuid id PK
+        uuid device_id FK
+        string status
+    }
+    users {
+        uuid id PK
+        string username UK
+        string role
+        uuid device_id FK
+    }
+    audit_logs {
+        uuid id PK
+        uuid actor_user_id FK
+        string action
+    }
+    system_settings {
+        uuid id PK
+        string key UK
+        string value
+    }

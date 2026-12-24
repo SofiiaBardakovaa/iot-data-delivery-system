@@ -1,0 +1,7 @@
+[PASS] 1 Normal delivery: 20 of 20 messages stored and acknowledged; the local queue is empty
+[PASS] 2 API stopped; 5 attempts failed, pauses 0.09, 0.21, 0.45, 0.70, 0.94 s; 12 messages kept, queue and UIDs unchanged after a “reboot”
+[PASS] 3 Delivery recovery: After the API restart the queue was sent (repeated errors: 0); 15 of 15 on the server, all acknowledged
+[PASS] 4 Retransmission: A dropped connection, a timeout after the write and two HTTP 503 were overcome with 4 retries; 1 duplicate recognized; 10 parallel POSTs created 1 record; a repeated ACK is safe
+[PASS] 5 Administration and RBAC: User created, role changed, account blocked (old token rejected); viewer gets 403; 5 audit log entries, none contains the password
+[PASS] 7 Analytics and LLM: Average temperature 23.0 °C and maximum light level 300 lx match the manual calculation; LLM without a provider: “failed”, the rest of the system works
+6 passed, 0 failed (simulated IoT client)

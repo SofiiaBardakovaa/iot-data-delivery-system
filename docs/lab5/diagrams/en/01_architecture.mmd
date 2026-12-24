@@ -1,0 +1,10 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+flowchart TB
+    S["DHT22, BH1750 sensors<br/>and switch"] --> E["ESP32<br/>LittleFS queue"]
+    E -- "Wi-Fi, HTTP + JSON<br/>JWT, device role" --> B["Backend API<br/>FastAPI"]
+    E -. "BLE GATT<br/>(no network)" .-> A["Android Data Mule<br/>Room, WorkManager"]
+    A -- "HTTP, synchronization sessions" --> B
+    U["User<br/>(browser)"] --> W["Web client<br/>nginx + React"]
+    W -- "/api, /ready" --> B
+    B --> P[("PostgreSQL 16")]
+    B -. "optional" .-> L["LLM provider<br/>(local Ollama<br/>or compatible API)"]

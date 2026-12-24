@@ -1,271 +1,291 @@
-# Програмна система контролю доставки IoT-даних через канали з переривчастим зв’язком (Backend & Database)
+# IoT Data Delivery Control System for Intermittent Communication Channels
 
-Серверна частина програмної системи моніторингу та контролю доставки IoT-телеметрії, побудованої на принципах **Store-and-Forward** та **Delay-Tolerant Networking (DTN)**.
+A software system for monitoring and controlling the delivery of IoT telemetry, built on the principles of **Store-and-Forward** and **Delay-Tolerant Networking (DTN)**.
 
-Проєкт призначений для забезпечення надійного приймання, збереження, дедуплікації та синхронізації телеметричних даних від пристроїв ESP32 навіть за умов нестабільного або переривчастого мережевого з'єднання.
+| Component | Directory | Status |
+|---|---|---|
+| Backend API (FastAPI) and PostgreSQL 16 | `app/`, `alembic/` | works, verified |
+| Web client (React, nginx) | `web/` | works, verified |
+| ESP32 IoT client | `iot-client/` | works over Wi-Fi; the BLE build awaits verification on the board |
+| Android BLE Data Mule (Kotlin) | `android/` | core verified on a simulator; APK built, not yet verified on a phone |
 
-Серверна частина реалізована з використанням **FastAPI**, **PostgreSQL 16**, **SQLAlchemy 2.0**, **Alembic** та **Pydantic v2**.
+![Architecture](docs/lab5/diagrams/en/01_architecture.png)
 
-## Основні можливості
+**Laboratory Work No. 5** (deployment and demonstration): [`docs/lab5/`](docs/lab5/README.md) – [**user guide**](docs/lab5/USER_GUIDE.md), [deployment](docs/lab5/DEPLOYMENT.md), [configuration](docs/lab5/CONFIGURATION.md), [testing](docs/lab5/TESTING.md), [architecture](docs/lab5/ARCHITECTURE.md), [report (in Ukrainian)](docs/lab5/REPORT.pdf).
 
-### 1. Управління IoT-пристроями
+The project provides reliable reception, storage, deduplication and synchronization of telemetry data from ESP32 devices even when the network connection is unstable or intermittent.
 
-- Реєстрація та управління вузлами ESP32.
-- Ідентифікація пристроїв за унікальним `device_uid`.
-- Контроль стану пристроїв: активний, неактивний та інші передбачені системою статуси.
-- М'яка деактивація пристроїв зі збереженням історичних даних.
-- Відстеження останньої активності пристроїв.
-- Перегляд телеметрії, історії доставки та подій з'єднання.
+The server side is implemented with **FastAPI**, **PostgreSQL 16**, **SQLAlchemy 2.0**, **Alembic** and **Pydantic v2**.
 
-### 2. Приймання та обробка телеметрії
+## Main features
 
-- Приймання телеметричних повідомлень від ESP32 та Android BLE Data Mule.
-- Підтримка одиночного та пакетного надсилання повідомлень.
-- Збереження температури, рівня освітленості, пріоритету та джерела надходження.
-- Роздільне збереження `collected_at` (час збору даних пристроєм) і `received_at` (час отримання сервером).
-- Перевірка коректності вхідних даних за допомогою Pydantic.
-- Обробка помилок валідації, конфліктів та повторних спроб доставки.
+### 1. IoT device management
 
-### 3. Ідемпотентність та дедуплікація
+- Registration and management of ESP32 nodes.
+- Device identification by a unique `device_uid`.
+- Device status control: active, inactive and the other statuses supported by the system.
+- Soft deactivation of devices with historical data preserved.
+- Tracking of the last device activity.
+- Viewing telemetry, delivery history and connection events.
 
-- Глобальна унікальність `message_uid` на рівні бази даних.
-- Виявлення повторних повідомлень незалежно від способу їх надходження.
-- Якщо повідомлення з таким UID вже надійшло від того самого пристрою, повторний запит обробляється як дублікат.
-- Якщо такий UID надійшов від іншого пристрою, сервер повертає конфлікт `409 Conflict`.
-- Захист від створення повторних записів під час конкурентного надходження однакових повідомлень.
-- Збереження інформації про спроби доставки, включно з повторними надсиланнями.
+### 2. Receiving and processing telemetry
 
-### 4. Підтвердження доставки та синхронізація
+- Receiving telemetry messages from the ESP32 and the Android BLE Data Mule.
+- Support for single and batch message submission.
+- Storing temperature, light level, priority and the source of the message.
+- Separate storage of `collected_at` (when the device collected the data) and `received_at` (when the server received it).
+- Input validation with Pydantic.
+- Handling of validation errors, conflicts and repeated delivery attempts.
 
-- Підтвердження приймання повідомлень (ACK).
-- Відстеження спроб доставки в `delivery_attempts`.
-- Створення та завершення сесій синхронізації Android-клієнта.
-- Облік отриманих, успішно синхронізованих та дубльованих повідомлень.
-- Серверне оновлення лічильників синхронізації.
-- Захист лічильників від перезапису значеннями, переданими клієнтом.
-- Перевірка належності повідомлення пристрою та сесії синхронізації.
-- Захист від приймання нових повідомлень після завершення сесії.
+### 3. Idempotency and deduplication
 
-Лічильники сесії мають таке призначення:
+- Global uniqueness of `message_uid` at the database level.
+- Detection of repeated messages regardless of how they arrive.
+- If a message with the same UID has already arrived from the same device, the repeated request is processed as a duplicate.
+- If the UID arrived from another device, the server returns `409 Conflict`.
+- Protection against duplicate records when identical messages arrive concurrently.
+- Storing information about delivery attempts, including retransmissions.
 
-| Лічильник | Значення |
+### 4. Delivery acknowledgement and synchronization
+
+- Acknowledgement of received messages (ACK).
+- Tracking of delivery attempts in `delivery_attempts`.
+- Creating and completing synchronization sessions of the Android client.
+- Counting received, successfully synchronized and duplicated messages.
+- Server-side updates of the synchronization counters.
+- Protection of the counters from being overwritten with values sent by the client.
+- Checking that a message belongs to the device and the synchronization session.
+- Protection against accepting new messages after a session has been completed.
+
+The session counters have the following meaning:
+
+| Counter | Meaning |
 |---|---|
-| `messages_received` | Кількість успішно оброблених повідомлень, включно з дублікатами |
-| `messages_synchronized` | Кількість нових унікальних повідомлень |
-| `messages_duplicated` | Кількість повідомлень, визначених як дублікати |
+| `messages_received` | Number of successfully processed messages, including duplicates |
+| `messages_synchronized` | Number of new unique messages |
+| `messages_duplicated` | Number of messages identified as duplicates |
 
-Оновлення лічильників виконується атомарно на рівні бази даних, щоб уникнути втрати оновлень під час паралельної обробки запитів.
+The counters are updated atomically at the database level to avoid lost updates when requests are processed in parallel.
 
-### 5. Журналювання та моніторинг
+### 5. Logging and monitoring
 
-- Збереження подій підключення та відключення пристроїв у `connection_events`.
-- Відстеження сесій синхронізації в `synchronization_sessions`.
-- Збереження спроб доставки в `delivery_attempts`.
-- Збір статистики щодо телеметрії та затримок доставки.
-- Формування агрегованих показників для вебпанелі моніторингу.
-- Перегляд черг повідомлень з урахуванням їхніх пріоритетів.
-- Отримання інформації про стан пристроїв та результати синхронізації.
+- Storing device connection and disconnection events in `connection_events`.
+- Tracking synchronization sessions in `synchronization_sessions`.
+- Storing delivery attempts in `delivery_attempts`.
+- Collecting statistics on telemetry and delivery delays.
+- Producing aggregated indicators for the monitoring dashboard.
+- Viewing message queues by priority.
+- Obtaining information about device status and synchronization results.
 
-### 6. Автентифікація та рольова модель доступу (RBAC)
+### 6. Authentication and role-based access control (RBAC)
 
-Для захисту API реалізовано автентифікацію за допомогою **JWT Bearer Tokens** та розмежування доступу на основі ролей.
+The API is protected by **JWT Bearer Token** authentication and role-based access restrictions.
 
-Підтримуються такі ролі:
+The following roles are supported:
 
-| Роль | Призначення |
+| Role | Purpose |
 |---|---|
-| `ADMIN` | Повний доступ до адміністративних операцій та управління системою |
-| `OPERATOR` | Операційне управління пристроями, перегляд даних та виконання дозволених операцій |
-| `VIEWER` | Перегляд інформації без адміністративних змін |
-| `DEVICE` | Технічна ідентичність IoT-пристрою для надсилання телеметрії та виконання дозволених операцій |
+| `ADMIN` | Full access to administrative operations and system management |
+| `OPERATOR` | Operational device management, viewing data and performing permitted operations |
+| `VIEWER` | Viewing information without administrative changes |
+| `DEVICE` | Technical identity of an IoT device for sending telemetry and performing permitted operations |
 
-Рольова перевірка застосовується до основних API-маршрутів. Для пристроїв із роллю `DEVICE` додатково перевіряється належність запитуваного ресурсу конкретному пристрою.
+Role checks apply to the main API routes. For devices with the `DEVICE` role, the server also checks that the requested resource belongs to that device.
 
-### 7. Адміністрування системи
+### 7. System administration
 
-Адміністративна частина забезпечує:
+The administrative part provides:
 
-- Створення та перегляд облікових записів користувачів.
-- Редагування профілів користувачів.
-- Призначення та зміну ролей.
-- Блокування й активацію облікових записів.
-- Адміністрування IoT-пристроїв.
-- Перегляд і зміну дозволених системних параметрів.
-- Перегляд журналу адміністративних дій.
-- Контроль доступу до адміністративних операцій.
+- Creating and viewing user accounts.
+- Editing user profiles.
+- Assigning and changing roles.
+- Blocking and activating accounts.
+- Administration of IoT devices.
+- Viewing and changing the permitted system parameters.
+- Viewing the log of administrative actions.
+- Access control for administrative operations.
 
-Для захисту системи реалізовано правило: останнього активного адміністратора не можна понизити в ролі, заблокувати або деактивувати.
+To protect the system, the last active administrator cannot be demoted, blocked or deactivated.
 
-Паролі зберігаються у вигляді хешів. Секрети та паролі не повертаються через API.
+Passwords are stored as hashes. Secrets and passwords are never returned through the API.
 
-Перший обліковий запис адміністратора створюється локальною командою, а не відкритим публічним endpoint.
+The first administrator account is created with a local command, not through a public endpoint.
 
-### 8. LLM-аналіз затримок доставки
+### 8. LLM analysis of delivery delays
 
-Передбачено інтеграцію з OpenAI-compatible LLM API для аналізу причин затримок доставки телеметричних повідомлень.
+An integration with an OpenAI-compatible LLM API is provided for analysing the causes of telemetry delivery delays.
 
-Основні можливості:
+Main features:
 
-- Аналіз даних конкретного пристрою за вибраний часовий проміжок.
-- Використання історії подій з'єднання, телеметрії, спроб доставки та сесій синхронізації.
-- Збереження результатів аналізу в `llm_analyses`.
-- Перегляд списку та окремих результатів аналізу.
+- Analysis of the data of a specific device for a selected time period.
+- Use of the history of connection events, telemetry, delivery attempts and synchronization sessions.
+- Storing analysis results in `llm_analyses`.
+- Viewing the list of analyses and individual results.
 
-LLM використовується лише для аналітичних задач і не змінює стан телеметрії, доставки або синхронізації. Якщо LLM-провайдер недоступний, основні операції приймання та синхронізації даних продовжують працювати.
+The LLM is used only for analytical tasks and does not change the state of telemetry, delivery or synchronization. If the LLM provider is unavailable, the main reception and synchronization operations keep working.
 
-## Технологічний стек
+## Technology stack
 
-| Технологія | Призначення |
+| Technology | Purpose |
 |---|---|
-| Python | Основна мова програмування |
-| FastAPI | Розробка REST API |
-| PostgreSQL 16 | Реляційна база даних |
-| SQLAlchemy 2.0 | ORM та взаємодія з базою даних |
-| Alembic | Міграції схеми бази даних |
-| Pydantic v2 | Валідація та серіалізація даних |
-| JWT | Автентифікація |
-| bcrypt | Хешування паролів |
-| pytest | Автоматизоване тестування |
-| Docker Compose | Контейнеризація та запуск сервісів |
+| Python | Main programming language |
+| FastAPI | REST API development |
+| PostgreSQL 16 | Relational database |
+| SQLAlchemy 2.0 | ORM and database access |
+| Alembic | Database schema migrations |
+| Pydantic v2 | Data validation and serialization |
+| JWT | Authentication |
+| bcrypt | Password hashing |
+| pytest | Automated testing |
+| Docker Compose | Containerization and running the services |
+| React, TypeScript, Vite, nginx | Web client |
+| ESP32 (Arduino, PlatformIO), LittleFS | IoT client |
+| Kotlin, Room, WorkManager | Android BLE Data Mule |
 
-## Структура проєкту
+## Project structure
 
-- `app/` — основний вихідний код серверної частини:
-  - `core/` — конфігурація, безпека, підключення до БД та загальні компоненти;
-  - `models/` — ORM-моделі бази даних;
-  - `schemas/` — Pydantic-схеми запитів та відповідей;
-  - `repositories/` — рівень доступу до даних;
-  - `services/` — бізнес-логіка системи;
-  - `api/v1/` — REST API та маршрутизація;
-  - `main.py` — точка входу FastAPI.
-- `alembic/` — конфігурація та міграції бази даних.
-- `tests/` — автоматизовані тести бази даних, API, бізнес-логіки та конкурентної обробки.
-- `docs/` — документація та діаграми системи.
-- `scripts/` — допоміжні скрипти, зокрема створення адміністратора.
-- `Dockerfile` — конфігурація Docker-образу API.
-- `docker-compose.yml` — конфігурація запуску сервісів.
-- `.env.example` — приклад конфігурації змінних середовища.
-- `requirements.txt` — залежності Python.
+- `app/` — main source code of the server side:
+  - `core/` — configuration, security, database connection and shared components;
+  - `models/` — ORM database models;
+  - `schemas/` — Pydantic request and response schemas;
+  - `repositories/` — data access layer;
+  - `services/` — business logic of the system;
+  - `api/v1/` — REST API and routing;
+  - `main.py` — FastAPI entry point.
+- `alembic/` — database configuration and migrations.
+- `web/` — web client.
+- `iot-client/` — ESP32 firmware.
+- `android/` — Android BLE Data Mule.
+- `tests/` — automated tests of the database, API, business logic and concurrent processing.
+- `docs/` — system documentation and diagrams.
+- `scripts/` — helper scripts, including administrator creation.
+- `Dockerfile` — API Docker image configuration.
+- `docker-compose.yml` — service startup configuration.
+- `.env.example` — sample environment variable configuration.
+- `requirements.txt` — Python dependencies.
 
-## Локальний запуск через Docker Compose
+## Running locally with Docker Compose
 
-Рекомендований спосіб запуску з PostgreSQL 16.
+The recommended way to run the system with PostgreSQL 16.
 
-1. Створіть файл конфігурації середовища:
+1. Create the environment configuration file:
 
    ```powershell
-   Copy-Item .env.example .env
+   python scripts/init_env.py
    ```
 
-2. За потреби відредагуйте `.env` та вкажіть параметри підключення до бази даних.
+   The script generates random secrets. The project has no default passwords.
 
-3. Запустіть сервіси:
+2. If necessary, edit the ports in `.env`.
+
+3. Start the services:
 
    ```powershell
-   docker compose up --build
+   docker compose up -d --build --wait
    ```
 
-4. Після запуску відкрийте:
+4. After startup, open:
 
+   - Web client: http://localhost:3000
    - Swagger UI: http://localhost:8000/docs
    - ReDoc: http://localhost:8000/redoc
-   - Healthcheck: http://localhost:8000/health
+   - Healthcheck: http://localhost:8000/health, readiness: http://localhost:8000/ready
 
-Міграції бази даних застосовуються відповідно до конфігурації Docker Compose.
+Database migrations are applied when the `api` container starts. Backups, network access, flashing the ESP32 and building the Android application are described in [`docs/lab5/DEPLOYMENT.md`](docs/lab5/DEPLOYMENT.md).
 
-## Локальний запуск без Docker
+## Running locally without Docker
 
-### 1. Створення віртуального середовища
+### 1. Create a virtual environment
 
 ```powershell
 python -m venv .venv
 ```
 
-### 2. Активація середовища
+### 2. Activate the environment
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 3. Встановлення залежностей
+### 3. Install the dependencies
 
 ```powershell
 pip install -r requirements.txt
 ```
 
-### 4. Налаштування змінних середовища
+### 4. Configure the environment variables
 
-Створіть `.env` на основі `.env.example` та налаштуйте `DATABASE_URL`.
+Create `.env` from `.env.example` and set `DATABASE_URL`.
 
-Приклад підключення до PostgreSQL:
+Example of a PostgreSQL connection:
 
 ```env
-DATABASE_URL=postgresql+psycopg://iot_user:iot_password@localhost:5432/iot_delivery_db
+DATABASE_URL=postgresql+psycopg://<user>:<password>@localhost:5432/iot_delivery_db
 ```
 
-Для локального прототипування також можна використовувати SQLite, якщо конфігурація проєкту та міграції підтримують відповідний режим.
+SQLite can also be used for local prototyping if the project configuration and migrations support that mode.
 
-### 5. Застосування міграцій
+### 5. Apply the migrations
 
 ```powershell
 alembic upgrade head
 ```
 
-### 6. Запуск сервера
+### 6. Start the server
 
 ```powershell
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-## Адміністрування та автентифікація
+## Administration and authentication
 
-### Створення адміністратора
+### Creating an administrator
 
-Перший адміністратор створюється локальною командою:
+The first administrator is created with a local command:
 
 ```powershell
 python -m scripts.create_admin
 ```
 
-Після створення облікового запису виконайте вхід через:
+After creating the account, sign in through:
 
 ```http
 POST /api/v1/auth/login
 ```
 
-Отриманий `access_token` потрібно передавати в заголовку запиту:
+Send the received `access_token` in the request header:
 
 ```http
 Authorization: Bearer <token>
 ```
 
-### Основні адміністративні маршрути
+### Main administrative routes
 
-| Метод | Endpoint | Призначення |
+| Method | Endpoint | Purpose |
 |---|---|---|
-| GET / POST | `/api/v1/admin/users` | Перегляд і створення користувачів |
-| GET / PATCH | `/api/v1/admin/users/{user_id}` | Перегляд і редагування профілю |
-| PATCH | `/api/v1/admin/users/{user_id}/role` | Зміна ролі користувача |
-| PATCH | `/api/v1/admin/users/{user_id}/status` | Зміна статусу користувача |
-| GET | `/api/v1/admin/devices` | Перегляд пристроїв |
-| PATCH | `/api/v1/admin/devices/{device_id}/status` | Зміна статусу пристрою |
-| GET / PATCH | `/api/v1/admin/settings` | Перегляд і зміна системних параметрів |
-| GET | `/api/v1/admin/audit-logs` | Перегляд журналу адміністративних дій |
-| GET | `/api/v1/auth/me` | Отримання інформації про поточного користувача |
+| GET / POST | `/api/v1/admin/users` | View and create users |
+| GET / PATCH | `/api/v1/admin/users/{user_id}` | View and edit a profile |
+| PATCH | `/api/v1/admin/users/{user_id}/role` | Change a user's role |
+| PATCH | `/api/v1/admin/users/{user_id}/status` | Change a user's status |
+| GET | `/api/v1/admin/devices` | View devices |
+| PATCH | `/api/v1/admin/devices/{device_id}/status` | Change a device's status |
+| GET / PATCH | `/api/v1/admin/settings` | View and change system parameters |
+| GET | `/api/v1/admin/audit-logs` | View the log of administrative actions |
+| GET | `/api/v1/auth/me` | Get information about the current user |
 
 ## LLM delay explanations
 
-Для аналізу затримок доставки використовується OpenAI-compatible Chat Completions API.
+Delivery delays are analysed with an OpenAI-compatible Chat Completions API.
 
-Основні маршрути:
+Main routes:
 
-| Метод | Endpoint | Призначення |
+| Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/v1/analytics/delay-explanations` | Створення аналізу затримок |
-| GET | `/api/v1/analytics/delay-explanations` | Перегляд збережених аналізів |
-| GET | `/api/v1/analytics/delay-explanations/{analysis_id}` | Отримання окремого результату |
+| POST | `/api/v1/analytics/delay-explanations` | Create a delay analysis |
+| GET | `/api/v1/analytics/delay-explanations` | View saved analyses |
+| GET | `/api/v1/analytics/delay-explanations/{analysis_id}` | Get an individual result |
 
-Приклад налаштування `.env`:
+Example `.env` configuration:
 
 ```env
 LLM_PROVIDER_URL=http://host.docker.internal:11434/v1/chat/completions
@@ -274,95 +294,95 @@ LLM_API_KEY=
 LLM_TIMEOUT_SECONDS=45
 ```
 
-`LLM_PROVIDER_URL` повинен містити повну адресу OpenAI-compatible Chat Completions endpoint.
+`LLM_PROVIDER_URL` must contain the full address of an OpenAI-compatible Chat Completions endpoint.
 
-Для локального Ollama, запущеного на хостовій системі, коли API працює в Docker, зазвичай використовується `host.docker.internal`.
+For a local Ollama running on the host system while the API runs in Docker, `host.docker.internal` is normally used.
 
-Не додавайте `.env`, API-ключі або інші секрети до Git-репозиторію.
+Do not add `.env`, API keys or other secrets to the Git repository.
 
-## Тестування
+## Testing
 
-Проєкт містить автоматизовані тести для перевірки:
+The project contains automated tests that verify:
 
-- моделей та обмежень бази даних;
-- REST API та HTTP-відповідей;
-- автентифікації та перевірки ролей;
-- бізнес-логіки приймання телеметрії;
-- глобальної унікальності `message_uid`;
-- дедуплікації повідомлень;
-- правильності лічильників синхронізації;
-- завершення сесій;
-- адміністративних операцій;
-- конкурентної обробки запитів.
+- database models and constraints;
+- the REST API and HTTP responses;
+- authentication and role checks;
+- the business logic of receiving telemetry;
+- global uniqueness of `message_uid`;
+- message deduplication;
+- correctness of the synchronization counters;
+- session completion;
+- administrative operations;
+- concurrent request processing.
 
-### Запуск основного набору тестів
+### Running the main test suite
 
 ```powershell
 python -m pytest -v
 ```
 
-Для стандартного набору тестів використовується тестова конфігурація бази даних, визначена у `tests/conftest.py`.
+The standard test suite uses the test database configuration defined in `tests/conftest.py`.
 
-### PostgreSQL concurrency-тести
+### PostgreSQL concurrency tests
 
-Окремі тести перевіряють конкурентну роботу з PostgreSQL:
+Separate tests verify concurrent operation with PostgreSQL:
 
-- паралельне приймання різних повідомлень без втрати оновлень лічильників;
-- одночасне надсилання повідомлень з однаковим UID;
-- конкурентне приймання повідомлення та завершення сесії синхронізації.
+- parallel reception of different messages without losing counter updates;
+- simultaneous submission of messages with the same UID;
+- concurrent reception of a message and completion of a synchronization session.
 
-Для їх запуску необхідно створити окрему тестову базу PostgreSQL та встановити `TEST_DATABASE_URL`.
+To run them, create a separate PostgreSQL test database and set `TEST_DATABASE_URL`.
 
-Приклад:
+Example:
 
 ```powershell
-$env:TEST_DATABASE_URL="postgresql+psycopg://iot_user:iot_password@localhost:5432/iot_delivery_test"
+$env:TEST_DATABASE_URL="postgresql+psycopg://<user>:<password>@localhost:5432/iot_delivery_test"
 ```
 
-Запуск:
+Run:
 
 ```powershell
 python -m pytest tests/test_concurrency.py -v
 ```
 
-**Важливо:** `TEST_DATABASE_URL` має вказувати на окрему тестову базу даних, назва якої містить `test`. Не використовуйте основну базу даних проєкту для concurrency-тестів.
+**Important:** `TEST_DATABASE_URL` must point to a separate test database whose name contains `test`. Do not use the main project database for concurrency tests. Do not run the whole suite with this variable set: the other tests drop the tables of the test database.
 
-## Міграції бази даних
+## Database migrations
 
-Для застосування нових міграцій:
+To apply new migrations:
 
 ```powershell
 alembic upgrade head
 ```
 
-Для Docker-середовища:
+For the Docker environment:
 
 ```powershell
 docker compose exec api alembic upgrade head
 ```
 
-Створення нової міграції:
+Creating a new migration:
 
 ```powershell
 alembic revision --autogenerate -m "migration description"
 ```
 
-## Архітектурні принципи
+## Architectural principles
 
-Система побудована на таких принципах:
+The system is built on the following principles:
 
-- **Store-and-Forward** — тимчасове збереження даних на клієнтських пристроях із подальшою передачею після відновлення зв'язку.
-- **Delay-Tolerant Networking (DTN)** — підтримка передачі даних за умов нестабільного або переривчастого з'єднання.
-- **Idempotency** — повторне надсилання повідомлення не створює дубльованих записів.
-- **Global UID uniqueness** — кожне телеметричне повідомлення має глобально унікальний ідентифікатор.
-- **Atomic database operations** — критичні оновлення лічильників виконуються атомарно.
-- **Role-Based Access Control** — доступ до ресурсів визначається роллю користувача.
-- **Auditability** — збереження історії подій, спроб доставки та адміністративних операцій.
-- **Separation of concerns** — розділення API, бізнес-логіки, доступу до даних та моделей.
-- **Fault tolerance** — аналітичні компоненти не блокують основний процес приймання та збереження телеметрії.
+- **Store-and-Forward** — temporary storage of data on client devices with later transmission once the connection is restored.
+- **Delay-Tolerant Networking (DTN)** — support for data transmission over an unstable or intermittent connection.
+- **Idempotency** — retransmitting a message does not create duplicate records.
+- **Global UID uniqueness** — every telemetry message has a globally unique identifier.
+- **Atomic database operations** — critical counter updates are performed atomically.
+- **Role-Based Access Control** — access to resources is determined by the user's role.
+- **Auditability** — the history of events, delivery attempts and administrative operations is preserved.
+- **Separation of concerns** — the API, business logic, data access and models are separated.
+- **Fault tolerance** — analytical components do not block the main process of receiving and storing telemetry.
 
-Проєкт розвивається як серверна частина комплексної IoT-системи, що поєднує пристрої ESP32, Android BLE Data Mule, backend API та базу даних PostgreSQL.
+The project is developed as the server side of an integrated IoT system that combines ESP32 devices, the Android BLE Data Mule, the backend API and a PostgreSQL database.
 
-## IoT-клієнт ESP32 (лабораторна робота №4)
+## ESP32 IoT client (Laboratory Work No. 4)
 
-Прошивка ESP32 (DHT22, BH1750, перемикач доступності мережі) знаходиться в каталозі [`iot-client/`](iot-client/) і використовує наявні маршрути `POST /api/v1/auth/login`, `POST /api/v1/telemetry`, `POST /api/v1/telemetry/{id}/ack` та `POST /api/v1/devices/{id}/events` без змін серверної частини. Документація та звіт: [`docs/lab4/`](docs/lab4/). Контрактні тести: `tests/test_iot_client_contract.py`.
+The ESP32 firmware (DHT22, BH1750, network availability switch) is located in [`iot-client/`](iot-client/) and uses the existing routes `POST /api/v1/auth/login`, `POST /api/v1/telemetry`, `POST /api/v1/telemetry/{id}/ack` and `POST /api/v1/devices/{id}/events` without changes to the server side. Documentation and report (in Ukrainian): [`docs/lab4/`](docs/lab4/). Contract tests: `tests/test_iot_client_contract.py`.

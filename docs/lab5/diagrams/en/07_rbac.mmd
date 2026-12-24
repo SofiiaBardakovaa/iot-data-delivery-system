@@ -1,0 +1,8 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+flowchart LR
+    ADM["admin"] -- "also has all<br/>permissions of" --> OPR["operator"] -- "also has all<br/>permissions of" --> VWR["viewer"]
+    ADM --> P1["Users, roles,<br/>settings, audit,<br/>device registration"]
+    OPR --> P3["Device status,<br/>LLM explanations"]
+    OPR --> P4["Telemetry, ACK,<br/>synchronization sessions"]
+    VWR --> P5["View<br/>monitoring"]
+    DEV["device"] -- "only for<br/>its own device" --> P4

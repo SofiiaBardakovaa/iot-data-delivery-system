@@ -1,0 +1,689 @@
+МІНІСТЕРСТВО ОСВІТИ ТА НАУКИ УКРАЇНИ
+            ХАРКІВСЬКИЙ НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ РАДІОЕЛЕКТРОНІКИ
+                         КАФЕДРА ПРОГРАМНОЇ ІНЖЕНЕРІЇ
+
+                                     Звіт
+                           з лабораторної роботи №5
+                  з дисципліни «Аналіз та рефакторинг коду»
+      на тему “Розгортання програмної системи та демонстрація її роботи”
+
+                                                                      Виконала
+                                                             ст. гр. ПЗПІ-24-2
+                                                     Бардакова Софія Сергіївна
+
+                                                                     Перевірив
+                                                                доцент каф. ПІ
+                                                    Дашенков Дмитро Сергійович
+
+                                 Харків 2026
+
+
+ЗМІСТ
+
+1 МЕТА РОБОТИ
+2 ПОСТАНОВКА ЗАВДАННЯ
+3 АНАЛІЗ АРХІТЕКТУРИ СИСТЕМИ
+4 ВИБІР ТЕХНОЛОГІЙ РОЗГОРТАННЯ
+5 ПІДГОТОВКА СЕРЕДОВИЩА
+6 РОЗГОРТАННЯ БАЗИ ДАНИХ
+7 РОЗГОРТАННЯ СЕРВЕРНОЇ ЧАСТИНИ
+8 РОЗГОРТАННЯ ВЕБКЛІЄНТА
+9 РОЗГОРТАННЯ МОБІЛЬНОГО ЗАСТОСУНКУ
+10 РОЗГОРТАННЯ IOT-КЛІЄНТА
+11 НАЛАШТУВАННЯ МЕРЕЖІ
+12 ІНТЕГРАЦІЯ КОМПОНЕНТІВ
+13 ПЕРЕВІРКА БІЗНЕС-ЛОГІКИ
+14 АДМІНІСТРУВАННЯ ТА КОНТРОЛЬ ДОСТУПУ
+15 МОНІТОРИНГ ТА АНАЛІТИКА
+16 ТЕСТУВАННЯ
+17 РЕЗУЛЬТАТИ РОБОТИ
+18 ДЕМОНСТРАЦІЯ РОБОТИ
+19 ВИСНОВКИ
+20 ПЕРЕЛІК ДЖЕРЕЛ ПОСИЛАННЯ
+21 ДОДАТКИ
+  Додаток А. Фрагменти програмного коду
+    А.1 Приймання телеметрії
+    А.2 Дедуплікація
+    А.3 Підтвердження доставки (ACK)
+    А.4 JWT та ролі
+    А.5 Адміністративна операція
+    А.6 Аналітичний запит
+    А.7 Отримання даних вебклієнтом
+    А.8 Візуалізація статистики
+    А.9 Зчитування буфера в Android
+    А.10 Синхронізація Android із сервером
+    А.11 Зчитування датчиків
+    А.12 Локальне збереження
+    А.13 HTTP-запит ESP32
+    А.14 Обробка ACK на ESP32
+    А.15 Повторна передача
+  Додаток Б. Матеріали роботи
+  Додаток В. Структура бази даних
+
+
+
+1 МЕТА РОБОТИ
+=============
+
+Мета роботи – розгорнути програмну систему контролю доставки IoT-даних через канали з переривчастим зв’язком, об’єднати серверну частину, базу даних, вебклієнт, мобільний застосунок та IoT-клієнт, перевірити їхню взаємодію та підготувати демонстрацію роботи системи.
+
+
+2 ПОСТАНОВКА ЗАВДАННЯ
+=====================
+
+Відповідно до завдання необхідно:
+  * вибрати технології розгортання та підготувати середовище;
+  * розгорнути базу даних, серверну частину, вебклієнт, мобільний та IoT-клієнти;
+  * налаштувати мережеву взаємодію компонентів;
+  * перевірити бізнес-логіку, адміністрування, контроль доступу та аналітику;
+  * протестувати систему, зокрема поведінку під час втрати й відновлення зв’язку;
+  * підготувати документацію, звіт і сценарій відеодемонстрації.
+На початку роботи виконано аудит репозиторію. Серверна частина, база даних, LLM-аналіз і прошивка ESP32 були готові після попередніх лабораторних робіт. Вебклієнта, Android-застосунку та підтримки BLE у прошивці не було. Контейнер API циклічно перезапускався, бо його образ не містив останньої міграції. Ці недоліки визначили обсяг роботи.
+
+
+3 АНАЛІЗ АРХІТЕКТУРИ СИСТЕМИ
+============================
+
+Система доставляє вимірювання датчиків у ситуації, коли зв’язок зникає на невідомий час. Вузол ESP32 спочатку зберігає кожне вимірювання локально, а потім передає його серверу. Сервер розпізнає повтори та підтверджує отримання. Якщо мережі Wi-Fi немає взагалі, дані може перенести телефон: він забирає їх через BLE і передає серверу, коли отримає доступ до Інтернету.
+
+[Рисунок 5.1 - Загальна архітектура системи; файл docs/lab5/diagrams/01_architecture.png]
+
+
+Таблиця 5.1 - Компоненти системи
+  Компонент        | Технології                   | Призначення                                  
+  -----------------+------------------------------+----------------------------------------------
+  IoT-клієнт       | ESP32, LittleFS, PlatformIO  | вимірювання, буфер, доставка                 
+  Серверна частина | FastAPI, SQLAlchemy, Alembic | приймання, дедуплікація, ACK, адміністрування
+  База даних       | PostgreSQL 16                | постійне зберігання                          
+  Вебклієнт        | React, TypeScript, nginx     | моніторинг і керування                       
+  Мобільний клієнт | Kotlin, Room, WorkManager    | перенесення даних без Wi-Fi                  
+
+ER-діаграму бази даних наведено в додатку В. У ЛР5 схему не змінювали, нових міграцій немає.
+
+
+4 ВИБІР ТЕХНОЛОГІЙ РОЗГОРТАННЯ
+==============================
+
+Для розгортання вибрано Docker Compose. Система складається з трьох сервісів на одному комп’ютері, тому одного файлу достатньо, щоб описати образи, мережу, постійний том, порядок запуску та перевірки стану. Kubernetes розрахований на кілька вузлів і в цьому випадку лише ускладнив би налаштування.
+PostgreSQL залишено з попередніх робіт. Для доставки потрібні обмеження унікальності, транзакції та блокування рядків, а наявні дані треба було зберегти.
+Вебклієнт створено на React і TypeScript зі складанням за допомогою Vite. Усі сторінки відкриваються після входу, тому серверний рендеринг Next.js не дає переваг. Готові файли віддає nginx, який також передає запити /api серверній частині. Завдяки цьому сторінка й API мають одну адресу, і браузер не блокує запити через правила CORS.
+
+[Рисунок 5.2 - Розгортання у Docker Compose; файл docs/lab5/diagrams/02_docker.png]
+
+
+
+5 ПІДГОТОВКА СЕРЕДОВИЩА
+=======================
+
+Для сервера потрібні Docker Desktop і Python, для прошивки – PlatformIO, для мобільного застосунку – JDK та Android SDK. Секрети зберігаються у файлі .env, який не потрапляє до Git. Його створює окремий скрипт:
+
+    python scripts/init_env.py
+
+Скрипт генерує випадкові пароль бази та ключ підпису токенів. Наявні значення він не змінює і не друкує. Якщо обов’язкового секрету немає, Compose зупиняється з поясненням. У робочому режимі застосунок також відмовляється запускатися зі стандартним ключем.
+
+[Рисунок 5.3 - Послідовність розгортання; файл docs/lab5/diagrams/09_deployment_workflow.png]
+
+
+
+6 РОЗГОРТАННЯ БАЗИ ДАНИХ
+========================
+
+База працює в контейнері postgres:16-alpine. Дані розміщено в томі postgres_data, тому вони не зникають після видалення контейнера. Порт відкрито лише для адреси 127.0.0.1: інструменти на комп’ютері мають доступ, а пристрої локальної мережі – ні.
+Міграції Alembic виконуються під час запуску API. Перед оновленням основної бази зроблено резервну копію. Після оновлення в базі залишилися ті самі 5 пристроїв, 284 повідомлення, 567 спроб доставки та 64 події.
+Для копіювання та відновлення створено скрипти db_backup.ps1 і db_restore.ps1. Відновлення завжди виконується в нову базу, тому поточні дані не можуть бути перезаписані випадково. На тестовому стенді після відновлення збіглися кількості пристроїв, повідомлень і спроб.
+
+
+7 РОЗГОРТАННЯ СЕРВЕРНОЇ ЧАСТИНИ
+===============================
+
+Образ API містить тільки потрібні для роботи каталоги та залежності. Процес працює від непривілейованого користувача. Під час запуску спочатку застосовуються міграції, після чого uvicorn замінює процес оболонки. Тому команда зупинки доходить до застосунку безпосередньо: зупинка тривала 1,4 секунди з кодом завершення 0.
+
+    docker compose up -d --build --wait
+    docker compose ps
+
+У межах роботи до серверної частини додано:
+  * /ready, який перевіряє базу та версію схеми; /health збережено;
+  * журнал у форматі JSON з ідентифікатором запиту, без тіл запитів і токенів;
+  * методи читання для вебклієнта: події, спроби, сесії, часові ряди, стан каналів;
+  * відсутність введених значень у відповідях про помилки валідації, бо раніше там міг опинитися пароль.
+
+
+8 РОЗГОРТАННЯ ВЕБКЛІЄНТА
+========================
+
+Образ вебклієнта збирається у два етапи: Node.js створює статичні файли, а кінцевий образ містить лише nginx. Застосунок має сторінку входу та 14 робочих сторінок: огляд, пристрої, відомості про пристрій, телеметрія, аналітика, історія доставки, спроби, події, сесії синхронізації, користувачі, ролі, налаштування, журнал аудиту та стан системи.
+
+[Рисунок 5.4 - Сторінка входу; файл docs/lab5/screenshots/web_login.png]
+
+
+[Рисунок 5.5 - Огляд системи (тестовий стенд, симульовані пристрої); файл docs/lab5/screenshots/web_dashboard.png]
+
+Кожна сторінка показує стан завантаження, повідомлення про помилку з кнопкою повтору та результат успішної дії. Небезпечні операції потребують підтвердження. На вузькому екрані таблиці перетворюються на картки.
+
+
+9 РОЗГОРТАННЯ МОБІЛЬНОГО ЗАСТОСУНКУ
+===================================
+
+До цієї роботи мобільного застосунку не існувало, тому спочатку було розроблено протокол обміну BLE. Його головне правило: запис видаляється з ESP32 лише тоді, коли телефон повідомив, що сервер зберіг повідомлення. Сам факт отримання копії телефоном нічого не видаляє, тож втрата телефона не призводить до втрати даних.
+
+[Рисунок 5.6 - Перенесення даних через Android Data Mule; файл docs/lab5/diagrams/04_data_mule.png]
+
+Застосунок поділено на два модулі. Модуль core містить протокол, перевірку цілісності, HTTP-клієнт і синхронізацію та не залежить від Android. Модуль app містить базу Room, роботу з Bluetooth, фонову синхронізацію, сканування QR-коду та інтерфейс. Під час першого запуску користувач входить до сервера, після чого обліковий запис зберігається зашифрованим ключем Android Keystore, і повторно вводити дані не потрібно. QR-код сканується на окремому повноекранному екрані, рамка якого розташована в центрі вільної від системних панелей області.
+Модуль core перевірено разом із симулятором, який складено з коду прошивки. Модуль app успішно скомпільовано, отримано налагоджувальний APK розміром 12,8 МБ із чинним підписом; статичний аналіз Android Lint не виявив помилок, лише 6 попереджень. Під час збирання версію Compose узгоджено з платформою Android 37.0. Успішна збірка не означає перевірки на пристрої: першу версію відкривали на телефоні Xiaomi 13, і за результатами виправлено вхід та екран сканера; версію 1.1.0 на телефоні ще не перевірено, а обмін BLE з фізичним ESP32 не випробовували.
+
+    gradlew.bat -p android :app:assembleDebug
+
+[ВСТАВИТИ ЗНІМОК: головний екран застосунку на телефоні після встановлення APK]
+
+
+10 РОЗГОРТАННЯ IOT-КЛІЄНТА
+==========================
+
+Прошивка має дві збірки. Звичайна esp32dev працює через Wi-Fi і займає 80,2 % розділу програми. Збірка esp32dev_ble додатково містить сервіс Data Mule і займає 96,9 %. Таблицю розділів не змінено, тому черга у LittleFS не стирається.
+
+    platformio run -d iot-client -e esp32dev -t upload
+    platformio device monitor -b 115200
+
+Початкові параметри задаються у файлі secrets.h, який не зберігається в Git. Пізніше Wi-Fi, адресу сервера та період вимірювань можна змінити командами консолі без перепрошивання.
+
+[Рисунок 5.7 - Взаємодія модулів ESP32 і серверної частини; файл docs/lab5/diagrams/03_esp32_backend.png]
+
+Обидві збірки завершилися успішно. Оновлену прошивку записано на плату ESP32-NODE-67 24 грудня 2026 року. За чотири хвилини роботи сервер отримав від неї 24 повідомлення, усі підтверджено (ACK). Записи, накопичені під час короткого розриву, надійшли із затримкою до 21 с, одну повторну передачу розпізнано як дублікат. Монітор порту приховує паролі. Датчик BH1750 під час попередніх перевірок мав перебої зв’язку, тому його стабільність потрібно перевірити протягом довшого часу.
+[ВСТАВИТИ ФОТО: зібрана схема ESP32 з датчиками]
+[ВСТАВИТИ ЗНІМОК: монітор порту з повідомленнями SEND та ACK після прошивання]
+
+
+11 НАЛАШТУВАННЯ МЕРЕЖІ
+======================
+
+
+Таблиця 5.2 - Адреси для різних клієнтів
+  Клієнт           | Адреса                                        
+  -----------------+-----------------------------------------------
+  браузер          | http://localhost:3000 або IP-адреса комп’ютера
+  nginx до API     | http://api:8000                               
+  API до бази      | db:5432                                       
+  ESP32 та телефон | http://<IP комп’ютера>:8000/api/v1            
+
+В ESP32 не можна вказувати localhost, бо це адреса самого мікроконтролера. API та вебклієнт відповіли за адресою комп’ютера в локальній мережі, а порт PostgreSQL за нею виявився недоступним, як і передбачено. Цю перевірку виконано з того самого комп’ютера; з іншого пристрою її слід повторити під час демонстрації.
+Обмін у лабораторній мережі відбувається через HTTP. Для роботи через Інтернет потрібен HTTPS.
+
+
+12 ІНТЕГРАЦІЯ КОМПОНЕНТІВ
+=========================
+
+Усі клієнти використовують один REST API, створений у попередніх роботах. Нових методів запису не додавали. ESP32 викликає методи телеметрії та подій, Android – сесії синхронізації, вебклієнт – методи моніторингу й адміністрування.
+
+[Рисунок 5.8 - Послідовність звичайної доставки; файл docs/lab5/diagrams/05_normal_delivery.png]
+
+Для перевірки інтеграції створено окремий стенд Compose з власною мережею й томом. Завдяки цьому тестові дані не потрапили до основної бази.
+
+
+13 ПЕРЕВІРКА БІЗНЕС-ЛОГІКИ
+==========================
+
+Основна вимога до системи – не втратити вимірювання і не створити дублікатів. Ідентифікатор message_uid виникає на пристрої один раз і не змінюється під час повторів. База гарантує його унікальність.
+
+[Рисунок 5.9 - Збереження та передавання після відновлення зв’язку; файл docs/lab5/diagrams/06_store_and_forward.png]
+
+Під час перевірки виявлено помилку. Якщо кілька копій одного повідомлення надходили одночасно, сервер зберігав один запис, але на частину запитів відповідав кодом 409. Причиною був однаковий номер спроби, який паралельні запити обчислювали незалежно. Перед нумерацією тепер блокується рядок повідомлення. Новий тест не проходить без цього виправлення і проходить із ним.
+
+
+14 АДМІНІСТРУВАННЯ ТА КОНТРОЛЬ ДОСТУПУ
+======================================
+
+Система має чотири ролі. Права перевіряє сервер під час кожного запиту, а вебклієнт лише приховує недоступні дії.
+
+[Рисунок 5.10 - Ролі та права доступу; файл docs/lab5/diagrams/07_rbac.png]
+
+Адміністратор створює користувачів, змінює ролі, блокує облікові записи, реєструє пристрої та змінює порогові значення. Блокування діє негайно: сервер перевіряє стан користувача в базі навіть для чинного токена. Останнього активного адміністратора заблокувати неможливо. Кожна дія записується в журнал аудиту.
+
+[Рисунок 5.11 - Підтвердження блокування користувача; файл docs/lab5/screenshots/web_confirm_block.png]
+
+
+[Рисунок 5.12 - Журнал аудиту; файл docs/lab5/screenshots/web_audit.png]
+
+
+
+15 МОНІТОРИНГ ТА АНАЛІТИКА
+==========================
+
+Сторінка «Overview» показує кількість пристроїв і повідомлень, стан каналів зв’язку та черги за пріоритетом. Сторінка «Analytics» порівнює час вимірювання з часом отримання. Під час розриву стовпчики «Measured» зростають, а «Received» відсутні; після відновлення сервер отримує всю накопичену чергу.
+
+[Рисунок 5.13 - Аналітика за вибраний період (симульовані дані); файл docs/lab5/screenshots/web_analytics.png]
+
+Середня температура та найбільша освітленість обчислюються в базі. У перевірці з трьома відомими значеннями отримано 23,0 °C та 300 лк, що збігається з ручним розрахунком.
+Пояснення затримок за допомогою LLM є необов’язковим. Модель пропонує можливі причини, але не встановлює їх достовірно. Без налаштованого провайдера запит завершується зрозумілою помилкою, а інші функції працюють.
+
+[Рисунок 5.14 - Стан системи; файл docs/lab5/screenshots/web_system.png]
+
+Технічний стан можна також перевірити командами docker compose ps та docker compose logs api.
+
+
+16 ТЕСТУВАННЯ
+=============
+
+
+Таблиця 5.3 - Автоматизовані тести
+  Набір                                            | Результат                         
+  -------------------------------------------------+-----------------------------------
+  серверна частина, SQLite                         | 48 пройдено, 4 пропущено          
+  паралельні запити, PostgreSQL                    | 4 з 4 (ті самі, що пропущено вище)
+  логіка прошивки на комп’ютері                    | 56 з 56                           
+  вебклієнт, модульні                              | 13 з 13                           
+  вебклієнт у браузері Edge                        | 8 з 8                             
+  ядро Android із симулятором ESP32                | 30 з 30                           
+  розташування рамки сканера на 10 розмірах екрана | 2 з 2                             
+  збірка APK та Android Lint                       | успішно, 0 помилок                
+  тести Room на пристрої                           | скомпільовано, не запускалися     
+
+У наскрізних сценаріях використано справжні сервер і PostgreSQL, але симульовані клієнти. Сценарії 1–5 та 7 виконав скрипт, який повторює правила доставки прошивки. У сценарії 6 радіоканал замінено обміном між Kotlin-клієнтом і симулятором на основі коду прошивки.
+
+Таблиця 5.4 - Наскрізні сценарії
+  № | Сценарій          | Фактичний результат                                                                      | Стан               
+  --+-------------------+------------------------------------------------------------------------------------------+--------------------
+  1 | Звичайна доставка | 20 із 20 повідомлень підтверджено                                                        | пройдено, симуляція
+  2 | Втрата зв’язку    | API зупинено; 12 записів збережено, паузи зростають                                      | пройдено, симуляція
+  3 | Відновлення       | 15 із 15 на сервері, дублікатів немає                                                    | пройдено, симуляція
+  4 | Повторна передача | обрив, тайм-аут і два HTTP 503 подолано; 10 паралельних запитів створили 1 запис         | пройдено, симуляція
+  5 | Адміністрування   | права перевірено, дії є в журналі аудиту                                                 | пройдено           
+  6 | Android Data Mule | 25 повідомлень на сервері, 10 повторів розпізнано, черга звільнилася після підтвердження | пройдено, симуляція
+  7 | Аналітика та LLM  | агрегати правильні, відсутність LLM не порушує роботу                                    | пройдено, симуляція
+
+На фізичній платі після прошивання перевірено підключення до Wi-Fi, доставку з ACK і приховування паролів. Ще не виконано: тривалий розрив і відновлення зв’язку перемикачем, перезавантаження з непорожньою чергою, стабільність BH1750, обмін BLE з телефоном, одночасна робота Wi-Fi та BLE.
+
+
+17 РЕЗУЛЬТАТИ РОБОТИ
+====================
+
+  * Сервер, база даних і вебклієнт розгортаються однією командою та зберігають дані після перестворення контейнерів.
+  * Створено вебклієнт, якого раніше не було.
+  * Розроблено протокол BLE, додано його до прошивки та Android-застосунку, перевірено взаємодію обох реалізацій на симуляторі.
+  * Усунуто небезпечні паролі за замовчуванням, відкритий порт бази та передавання секретів в образ.
+  * Виправлено помилку паралельного приймання повторів.
+  * Підготовлено інструкції, матрицю вимог, сценарій демонстрації та засоби резервного копіювання.
+
+
+18 ДЕМОНСТРАЦІЯ РОБОТИ
+======================
+
+Відео тривалістю близько 8,5 хвилини складається із запуску системи, перевірки API та бази, приймання телеметрії, роботи вебклієнта, адміністрування, розриву зв’язку на ESP32 та відновлення доставки. Дії та пояснення описано у файлі DEMO_SCRIPT.md.
+Посилання на відео: [ВСТАВИТИ ПОСИЛАННЯ НА YOUTUBE ПІСЛЯ ПУБЛІКАЦІЇ]
+
+Таблиця 5.5 - Запланована хронологія відео
+  Час   | Зміст                                  
+  ------+----------------------------------------
+  00:00 | запуск і архітектура                   
+  01:00 | бізнес-логіка та телеметрія            
+  02:30 | вебклієнт та аналітика                 
+  04:00 | адміністрування                        
+  05:30 | ESP32, розрив зв’язку, збереження даних
+  07:30 | відновлення, ACK, висновки             
+
+
+
+19 ВИСНОВКИ
+===========
+
+У ході роботи систему контролю доставки IoT-даних розгорнуто за допомогою Docker Compose. База даних, серверна частина та вебклієнт працюють разом і зберігають дані після перезапуску. Наявні дані попередніх робіт залишилися без змін.
+Наскрізні перевірки із симульованим клієнтом показали, що повідомлення не втрачаються після зупинки сервера й перезавантаження вузла, а повторне передавання не створює дублікатів. Перевірка також виявила помилку паралельного доступу, яку не помічали попередні тести.
+Систему доповнено каналом Data Mule. Його логіку підтверджено на симуляторі. Щоб завершити цю частину, потрібно встановити зібраний APK на телефон і перевірити обмін між фізичним ESP32 і телефоном.
+
+
+20 ПЕРЕЛІК ДЖЕРЕЛ ПОСИЛАННЯ
+===========================
+
+  1. Docker Compose. Documentation. URL: https://docs.docker.com/compose/
+  2. PostgreSQL 16 Documentation. URL: https://www.postgresql.org/docs/16/
+  3. FastAPI Documentation. URL: https://fastapi.tiangolo.com/
+  4. Alembic Documentation. URL: https://alembic.sqlalchemy.org/
+  5. React Documentation. URL: https://react.dev/
+  6. NGINX Documentation. URL: https://nginx.org/en/docs/
+  7. PlatformIO Documentation. URL: https://docs.platformio.org/
+  8. Android Developers. Bluetooth Low Energy. URL: https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview
+  9. Krawczyk H., Bellare M., Canetti R. HMAC: Keyed-Hashing for Message Authentication. RFC 2104. 1997. URL: https://www.rfc-editor.org/rfc/rfc2104
+  10. Cerf V. et al. Delay-Tolerant Networking Architecture. RFC 4838. 2007. URL: https://www.rfc-editor.org/rfc/rfc4838
+
+
+21 ДОДАТКИ
+==========
+
+
+Додаток А. Фрагменти програмного коду
+-------------------------------------
+
+А.1 Приймання телеметрії
+Файл app/services/telemetry_service.py, рядки 261–278:
+
+    message = TelemetryMessage(
+        message_uid=payload.message_uid,
+        device_id=device.id,
+        sync_session_id=sync_session.id if sync_session else None,
+        temperature=payload.temperature,
+        light_level=payload.light_level,
+        priority=payload.priority.value,
+        delivery_status=DeliveryStatus.RECEIVED.value,
+        source=payload.source.value,
+        collected_at=payload.collected_at,
+        received_at=now,
+        created_at=now,
+    )
+    
+    try:
+        # Protect against simultaneous submissions of the same UID.
+        with db.begin_nested():
+            TelemetryRepository.add_message(db, message)
+
+Призначення: створити запис телеметрії. Вхід: перевірені Pydantic дані та сесія бази. Логіка: повідомлення додається у вкладеній транзакції, щоб порушення унікальності не скасувало решту роботи. Результат: новий рядок telemetry_messages. Зв’язки: викликається маршрутом POST /telemetry та пакетним прийманням.
+
+А.2 Дедуплікація
+Файл app/services/telemetry_service.py, рядки 184–202:
+
+    TelemetryRepository.lock_message(db, existing)
+    next_attempt = TelemetryRepository.get_next_attempt_number(
+        db,
+        existing.id,
+    )
+    
+    attempt = DeliveryAttempt(
+        message_id=existing.id,
+        attempt_number=next_attempt,
+        attempted_at=now,
+        result=AttemptResult.DUPLICATE.value,
+        error_description=(
+            "Duplicate message_uid detected; original telemetry preserved."
+        ),
+        retry_delay_seconds=retry_delay_seconds,
+    )
+    
+    TelemetryRepository.add_attempt(db, attempt)
+    device.last_seen_at = now
+
+Призначення: обробити повтор. Вхід: наявне повідомлення та пристрій. Логіка: рядок блокується, обчислюється наступний номер спроби, зберігається результат duplicate. Результат: другого запису немає, клієнт отримує is_duplicate = true. Зв’язки: спирається на унікальність message_uid у PostgreSQL.
+
+А.3 Підтвердження доставки (ACK)
+Файл app/services/telemetry_service.py, рядки 542–553:
+
+    TelemetryRepository.lock_message(db, msg)
+    if msg.delivery_status == DeliveryStatus.ACKNOWLEDGED.value:
+        return TelemetryAckResponse(
+            message="Telemetry message was already acknowledged.",
+            already_acknowledged=True,
+            telemetry=TelemetryRead.model_validate(msg),
+        )
+    
+    now = datetime.now(timezone.utc)
+    
+    msg.delivery_status = DeliveryStatus.ACKNOWLEDGED.value
+    msg.acknowledged_at = now
+
+Призначення: перевести повідомлення у стан acknowledged. Вхід: ідентифікатор повідомлення. Логіка: якщо підтвердження вже було, стан не змінюється. Результат: відповідь з ознакою already_acknowledged. Зв’язки: після неї ESP32 видаляє локальну копію.
+
+А.4 JWT та ролі
+Файл app/core/security.py, рядки 134–145:
+
+    def require_roles(*allowed_roles: UserRole) -> Callable[..., User]:
+        """Dependency enforcing that the authenticated user possesses one of the allowed roles."""
+        allowed_values = {r.value for r in allowed_roles}
+    
+        def _checker(current_user: User = Depends(get_current_user)) -> User:
+            if current_user.role not in allowed_values:
+                raise ForbiddenError(
+                    f"Role '{current_user.role}' is not permitted to perform this operation."
+                )
+            return current_user
+    
+        return _checker
+
+Призначення: обмежити доступ до методу. Вхід: дозволені ролі та користувач, визначений за JWT. Логіка: роль порівнюється зі списком. Результат: користувач або помилка 403. Зв’язки: використовується як залежність FastAPI у захищених маршрутах.
+
+А.5 Адміністративна операція
+Файл app/services/admin_service.py, рядки 191–214:
+
+    
+    if (
+        user.role == UserRole.ADMIN.value
+        and user.status == UserStatus.ACTIVE.value
+        and payload.status != UserStatus.ACTIVE
+        and UserRepository.count_active_admins(db) <= 1
+    ):
+        raise ConflictError("Cannot block or deactivate the last active administrator.")
+    
+    previous_status = user.status
+    user.status = payload.status.value
+    user.updated_at = datetime.now(timezone.utc)
+    
+    AuditService.record_event(
+        db,
+        actor=actor,
+        action="user.status_change",
+        entity_type="user",
+        entity_id=user.id,
+        previous_value={"status": previous_status},
+        new_value={"status": user.status},
+        result=AuditResult.SUCCESS,
+        details=payload.reason,
+    )
+
+Призначення: змінити стан облікового запису. Вхід: користувач, новий стан, адміністратор. Логіка: захищає останнього адміністратора та записує попереднє й нове значення. Результат: оновлений стан і запис аудиту. Зв’язки: сторінка «Users» вебклієнта.
+
+А.6 Аналітичний запит
+Файл app/repositories/monitoring_repo.py, рядки 192–213:
+
+    def period_summary(db: Session, *, start: datetime, end: datetime, device_id: UUID | None) -> dict:
+        device_filter = [TelemetryMessage.device_id == device_id] if device_id is not None else []
+        delay = _epoch(TelemetryMessage.received_at) - _epoch(TelemetryMessage.collected_at)
+        delay = case((delay < 0, 0), else_=delay)
+        acknowledged = case(
+            (TelemetryMessage.delivery_status == DeliveryStatus.ACKNOWLEDGED.value, 1), else_=0
+        )
+        row = db.execute(
+            select(
+                func.count(TelemetryMessage.id).label("messages"),
+                func.coalesce(func.sum(acknowledged), 0).label("acknowledged"),
+                func.avg(TelemetryMessage.temperature).label("average_temperature"),
+                func.min(TelemetryMessage.temperature).label("min_temperature"),
+                func.max(TelemetryMessage.temperature).label("max_temperature"),
+                func.avg(TelemetryMessage.light_level).label("average_light_level"),
+                func.min(TelemetryMessage.light_level).label("min_light_level"),
+                func.max(TelemetryMessage.light_level).label("max_light_level"),
+                func.avg(delay).label("average_delay_seconds"),
+                func.max(delay).label("max_delay_seconds"),
+            ).where(TelemetryMessage.collected_at >= start, TelemetryMessage.collected_at <= end, *device_filter)
+        ).mappings().one()
+        return dict(row)
+
+Призначення: обчислити показники періоду. Вхід: межі часу та необов’язковий пристрій. Логіка: PostgreSQL рахує середні й граничні значення та затримку доставки. Результат: один рядок агрегатів. Зв’язки: /dashboard/timeseries і сторінка «Analytics».
+
+А.7 Отримання даних вебклієнтом
+Файл web/src/api/client.ts, рядки 45–60:
+
+    export async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+      const token = tokenStore.get()
+      let response: Response
+      try {
+        response = await fetch(url, {
+          method,
+          headers: {
+            Accept: 'application/json',
+            ...(body !== undefined && { 'Content-Type': 'application/json' }),
+            ...(token && { Authorization: `Bearer ${token}` }),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        })
+      } catch {
+        throw new ApiError(0, 'Cannot reach the server. Check the network and the container status.')
+      }
+
+Призначення: виконати запит до API. Вхід: метод, адреса, тіло. Логіка: додає JWT і перетворює мережеву помилку на зрозуміле повідомлення. Результат: дані або ApiError. Зв’язки: використовують усі сторінки через TanStack Query.
+
+А.8 Візуалізація статистики
+Файл web/src/charts/index.tsx, рядки 52–55:
+
+    <BarChart {...common} barGap={2}>
+      {axes}
+      {series.map((s) => <Bar key={s.key} dataKey={s.key} name={s.name} fill={`var(--series-${s.slot})`} maxBarSize={24} radius={[4, 4, 0, 0]} isAnimationActive={false} />)}
+    </BarChart>
+
+Призначення: показати часовий ряд стовпчиками. Вхід: точки /dashboard/timeseries та опис рядів. Логіка: колір закріплено за показником. Результат: графік, який можна перемкнути на таблицю. Зв’язки: сторінки «Analytics», «Overview» та пристрою.
+
+А.9 Зчитування буфера в Android
+Файл android/core/src/main/kotlin/ua/nure/iotmule/core/DeviceCollector.kt, рядки 46–60:
+
+    link.write(MuleProtocol.list(cursor, pageSize))
+    val reassembler = Reassembler()
+    val end = receiveUntil<MuleProtocol.ListEnd>(link) { reassembler.add(it) }
+    for (key in reassembler.keys()) {
+        val json = reassembler.take(key) ?: resend(link, key)
+        val uid = json?.let(::messageUid)
+        if (json == null || uid == null) {
+            damaged++ // the ESP32 still owns the record; it is offered again on the next visit
+            continue
+        }
+        // The receipt is sent only after the message is in persistent storage.
+        if (store.insertIfAbsent(StoredMessage(uid, pairing.deviceUid, key, json))) new++ else known++
+        request(link, MuleProtocol.receipt(MuleProtocol.RECEIVED, key, uid), MuleProtocol.RECEIVED)
+        onProgress(new + known)
+    }
+
+Призначення: отримати записи ESP32. Вхід: з’єднання BLE та ключ пристрою. Логіка: частини складаються, перевіряється CRC-32, запис зберігається, і лише потім надсилається RECEIVED. Результат: нові повідомлення в локальній базі. Зв’язки: mule_protocol.cpp у прошивці.
+
+А.10 Синхронізація Android із сервером
+Файл android/core/src/main/kotlin/ua/nure/iotmule/core/SyncEngine.kt, рядки 39–55:
+
+    val batch = store.pending(deviceUid, batchSize)
+    if (batch.isEmpty()) break
+    val sent = batch.map { it.messageUid }.toSet()
+    val results = api.upload(session, batch.map { it.payload }).filter { it.messageUid in sent }
+    for (result in results) {
+        if ((result.outcome == "accepted" || result.outcome == "duplicate") && result.telemetryId != null) {
+            api.acknowledge(result.telemetryId)
+            store.markSynced(listOf(result.messageUid))
+            synced++
+            if (result.outcome == "duplicate") duplicates++
+        } else if (result.outcome == "rejected") {
+            store.markRejected(result.messageUid, result.error ?: "Rejected by the server")
+            rejected++
+        }
+    }
+    // Protects against an endless loop if the server does not report some message.
+    if (results.size < batch.size) throw IOException("The server did not confirm all messages.")
+
+Призначення: передати збережені повідомлення. Вхід: чергова група зі стану PENDING. Логіка: повідомлення позначається переданим після прийняття й ACK. Результат: стан SYNCED або збережена черга в разі помилки. Зв’язки: /sync/sessions та /telemetry/{id}/ack.
+
+А.11 Зчитування датчиків
+Файл iot-client/src/sensor_manager.cpp, рядки 55–66:
+
+    SensorSample SensorManager::read() {
+        SensorSample sample;
+        ++stats_.samples;
+    
+        // --- Temperature (DHT22) ---
+        float temperature = dht_.readTemperature();  // NAN on timeout / checksum error
+        dhtResponding_ = !isnan(temperature);
+        if (fault_ == SensorFault::Temperature || fault_ == SensorFault::Both) {
+            temperature = NAN;  // simulated failure, identical to a real DHT22 error
+        }
+        sample.temperatureC = temperature;
+        sample.temperatureStatus = iot::validateTemperature(true, temperature, limits_);
+
+Призначення: виміряти температуру. Вхід: датчик DHT22 і допустимі межі. Логіка: помилка датчика повертає NAN і відхиляється перевіркою. Результат: значення та його стан. Зв’язки: коректні вимірювання потрапляють у чергу.
+
+А.12 Локальне збереження
+Файл iot-client/lib/iot_core/src/message_queue.cpp, рядки 119–135:
+
+    EnqueueResult MessageQueue::enqueue(const TelemetryRecord& record) {
+        if (pending_.size() >= capacity_) {
+            // Existing (older) records are never overwritten: the newest
+            // measurement is the one that cannot be stored.
+            return EnqueueResult::QueueFull;
+        }
+        const uint32_t key = nextKey_;
+        if (!store_.writeAtomic(pendingPath(key), encodeRecord(record))) {
+            return EnqueueResult::IoError;
+        }
+        ++nextKey_;
+        pending_.push_back(key);
+        if (record.collectedAtEpoch == 0) {
+            unresolvedPossible_ = true;
+        }
+        return EnqueueResult::Ok;
+    }
+
+Призначення: зберегти вимірювання у флешпам’яті. Вхід: запис телеметрії. Логіка: старі дані не перезаписуються, файл записується атомарно. Результат: стан операції. Зв’язки: чергу читають DeliveryManager та сервіс BLE.
+
+А.13 HTTP-запит ESP32
+Файл iot-client/src/api_client.cpp, рядки 59–70:
+
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("Accept", "application/json");
+    if (withAuth && !token_.empty()) {
+        http.addHeader("Authorization", String("Bearer ") + token_.c_str());
+    }
+    
+    const uint32_t started_ms = millis();
+    result.code = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(body.data())), body.size());
+    result.durationMs = millis() - started_ms;
+    result.body = result.code > 0 ? http.getString() : HTTPClient::errorToString(result.code);
+    http.end();
+    return result;
+
+Призначення: надіслати JSON. Вхід: адреса, тіло, токен. Логіка: додає заголовки та вимірює тривалість. Результат: код і тіло відповіді. Зв’язки: вхід, телеметрія, ACK та події.
+
+А.14 Обробка ACK на ESP32
+Файл iot-client/src/delivery_manager.cpp, рядки 186–201:
+
+    const HttpResult ack = api_.acknowledge(response.telemetryId, "ESP32 confirmed delivery");
+    const iot::AckOutcome ackOutcome = iot::classifyAckResponse(ack.code);
+    if (ackOutcome != iot::AckOutcome::Acknowledged) {
+        // The record is kept: the next attempt re-POSTs it, gets
+        // "duplicate" with the same server id and repeats the ACK.
+        Serial.printf("[ACK] %s failed (%d, %s), message kept for retry\n", record.messageUid.c_str(), ack.code,
+                      iot::ackOutcomeName(ackOutcome));
+        if (ackOutcome == iot::AckOutcome::AuthRequired) {
+            api_.invalidateToken();
+        } else if (ackOutcome == iot::AckOutcome::DeviceBlocked) {
+            pauseForConfigurationProblem(ack, "acknowledge");
+        } else {
+            scheduleRetry(key, record, "ack failed");
+        }
+        return;
+    }
+
+Призначення: підтвердити доставку. Вхід: відповідь сервера з ідентифікатором. Логіка: якщо ACK не вдався, запис лишається у черзі. Результат: дозвіл на видалення або повтор. Зв’язки: метод /telemetry/{id}/ack.
+
+А.15 Повторна передача
+Файл iot-client/src/delivery_manager.cpp, рядки 220–228:
+
+    void DeliveryManager::scheduleRetry(uint32_t key, iot::TelemetryRecord& record, const char* reason) {
+        const iot::BackoffPolicy policy{config_.get().retryBaseMs, config_.get().retryMaxMs};
+        record.failedAttempts += 1;
+        const uint32_t delayMs = iot::backoffWithJitterMs(record.failedAttempts, policy, esp_random());
+        record.lastRetryDelayMs = delayMs;
+        // Persist the counters (same message_uid!) so they survive a reboot.
+        storage_.queue().update(key, record);
+        ++stats_.retriesScheduled;
+        nextAttemptAtMs_ = millis() + delayMs;
+
+Призначення: призначити наступну спробу. Вхід: запис і причина. Логіка: пауза зростає експоненційно з випадковою складовою, лічильник зберігається у LittleFS. Результат: час наступної спроби. Зв’язки: message_uid не змінюється, тому сервер розпізнає повтор.
+
+Додаток Б. Матеріали роботи
+---------------------------
+
+Таблиця 5.6 - Розташування матеріалів у каталозі docs/lab5
+  Файл                         | Зміст                            
+  -----------------------------+----------------------------------
+  DEPLOYMENT.md                | інструкція з розгортання         
+  CONFIGURATION.md             | налаштування компонентів         
+  BLE_PROTOCOL.md              | протокол BLE                     
+  TESTING.md                   | тести та перевірки обладнання    
+  REQUIREMENTS_TRACEABILITY.md | матриця вимог                    
+  DEMO_SCRIPT.md               | сценарій відео                   
+  CONTROL_QUESTIONS.md         | відповіді на контрольні запитання
+  evidence/                    | журнали тестів                   
+
+
+Додаток В. Структура бази даних
+-------------------------------
+
+[Рисунок 5.15 - ER-діаграма бази даних (основні поля); файл docs/lab5/diagrams/08_er.png]

@@ -1,0 +1,17 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+sequenceDiagram
+    participant D as Датчики
+    participant E as ESP32
+    participant S as Backend API
+    participant P as PostgreSQL
+    E->>D: зчитування
+    D-->>E: температура, освітленість
+    E->>E: запис у LittleFS з message_uid
+    E->>S: POST /api/v1/telemetry
+    S->>P: INSERT повідомлення та спроби
+    P-->>S: збережено
+    S-->>E: 201 Created
+    E->>S: POST /telemetry/id/ack
+    S->>P: стан acknowledged
+    S-->>E: 200 OK
+    E->>E: видалення запису з LittleFS

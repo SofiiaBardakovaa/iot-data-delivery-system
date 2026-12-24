@@ -1,0 +1,10 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+flowchart TB
+    S["Датчики DHT22, BH1750<br/>та перемикач"] --> E["ESP32<br/>черга у LittleFS"]
+    E -- "Wi-Fi, HTTP + JSON<br/>JWT ролі device" --> B["Backend API<br/>FastAPI"]
+    E -. "BLE GATT<br/>(без мережі)" .-> A["Android Data Mule<br/>Room, WorkManager"]
+    A -- "HTTP, сесії синхронізації" --> B
+    U["Користувач<br/>(браузер)"] --> W["Вебклієнт<br/>nginx + React"]
+    W -- "/api, /ready" --> B
+    B --> P[("PostgreSQL 16")]
+    B -. "необов'язково" .-> L["LLM-провайдер<br/>(локальний Ollama<br/>або сумісний API)"]

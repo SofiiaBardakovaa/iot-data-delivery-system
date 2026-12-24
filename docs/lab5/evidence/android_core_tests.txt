@@ -1,0 +1,31 @@
+AccountTest > nothing is saved when a field is wrong, the password is wrong or the server is unreachable PASSED
+AccountTest > login answers of the server PASSED
+AccountTest > messages are readable and settings never print the password PASSED
+AccountTest > only the address can be changed without typing the password again PASSED
+AccountTest > server address PASSED
+AccountTest > a password changed on the server is reported until the next sign-in PASSED
+AccountTest > other failures and an outdated refusal do not mark the account PASSED
+AccountTest > sign-out removes the account, keeps the address and allows another account PASSED
+AccountTest > first launch asks for the account and a restart does not PASSED
+AccountTest > a failed change of settings keeps the working account PASSED
+AccountTest > real backend accepts the account and refuses a wrong password PASSED
+ProtocolTest > pairing label allows colons in device uid and rejects other codes PASSED
+ProtocolTest > malformed frames are ignored PASSED
+ProtocolTest > record is released only when complete and undamaged PASSED
+ProtocolTest > commands are little endian PASSED
+SimulatedDeviceTest > interrupted connection loses nothing and is resumed without duplicates PASSED
+SimulatedDeviceTest > complete workflow deletes from ESP32 only after server confirmation PASSED
+SimulatedDeviceTest > queue survives ESP32 reboot between visits PASSED
+SimulatedDeviceTest > works with the smallest and the largest MTU PASSED
+SimulatedDeviceTest > lost and damaged packets are requested again PASSED
+SimulatedDeviceTest > wrong key and wrong device are refused PASSED
+SimulatedDeviceTest > end to end with the real backend PASSED
+SyncEngineTest > all batches of all devices are stored, acknowledged and completed PASSED
+SyncEngineTest > nothing to send needs no login PASSED
+SyncEngineTest > lost response is repaired by the duplicate answer PASSED
+SyncEngineTest > without internet everything is retained and nothing is marked PASSED
+SyncEngineTest > rejected message is kept with its reason and does not block others PASSED
+SyncEngineTest > interrupted session is closed as partial and only the rest is repeated PASSED
+SyncEngineTest > failed acknowledgement keeps the message pending PASSED
+SyncEngineTest > parallel synchronizations do not send twice PASSED
+BUILD SUCCESSFUL in 18s

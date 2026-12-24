@@ -1,0 +1,17 @@
+%%{init: {'theme':'neutral','themeVariables':{'fontSize':'16px'}}}%%
+sequenceDiagram
+    participant D as Sensors
+    participant E as ESP32
+    participant S as Backend API
+    participant P as PostgreSQL
+    E->>D: read
+    D-->>E: temperature, light level
+    E->>E: write to LittleFS with message_uid
+    E->>S: POST /api/v1/telemetry
+    S->>P: INSERT message and attempt
+    P-->>S: stored
+    S-->>E: 201 Created
+    E->>S: POST /telemetry/id/ack
+    S->>P: state acknowledged
+    S-->>E: 200 OK
+    E->>E: delete the record from LittleFS
