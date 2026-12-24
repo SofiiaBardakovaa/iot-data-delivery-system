@@ -1,0 +1,11 @@
+# Allow-list: the API image is built only from these paths.
+*
+!requirements-runtime.txt
+!alembic.ini
+!alembic
+!app
+!scripts
+!docker
+**/__pycache__
+**/*.pyc
+**/.env*

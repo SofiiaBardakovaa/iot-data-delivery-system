@@ -1,11 +1,15 @@
 """Domain exceptions and consistent JSON error handlers."""
 
+import logging
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
+
+
+logger = logging.getLogger("app.errors")
 
 
 class AppError(Exception):
@@ -132,7 +136,9 @@ def register_exception_handlers(app: FastAPI) -> None:
             content=_error_payload(
                 "request_validation_error",
                 "Request validation failed.",
-                exc.errors(),
+                # Only JSON-safe fields: "ctx" may hold exception objects and
+                # "input" would echo submitted passwords back to the client.
+                [{"type": e["type"], "loc": e["loc"], "msg": e["msg"]} for e in exc.errors()],
             ),
         )
 
@@ -157,6 +163,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def handle_operational_error(
         _request: Request, _exc: OperationalError
     ) -> JSONResponse:
+        logger.error("Database unavailable: %s", type(_exc.orig).__name__)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=_error_payload(
@@ -167,6 +174,8 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(SQLAlchemyError)
     async def handle_sqlalchemy_error(_request: Request, _exc: SQLAlchemyError) -> JSONResponse:
+        # The statement and its parameters are not logged: they may contain password hashes.
+        logger.error("Unexpected database error: %s", type(_exc).__name__)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=_error_payload(
@@ -177,6 +186,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(_request: Request, _exc: Exception) -> JSONResponse:
+        logger.error("Unhandled exception", exc_info=_exc)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=_error_payload(

@@ -41,6 +41,7 @@ class TelemetryRepository:
         collected_to: datetime | None = None,
         received_from: datetime | None = None,
         received_to: datetime | None = None,
+        message_uid: str | None = None,
         limit: int = 50,
         offset: int = 0,
         sort_by: str = "collected_at",
@@ -63,6 +64,8 @@ class TelemetryRepository:
             filters.append(TelemetryMessage.received_at >= received_from)
         if received_to is not None:
             filters.append(TelemetryMessage.received_at <= received_to)
+        if message_uid:
+            filters.append(TelemetryMessage.message_uid.icontains(message_uid, autoescape=True))
 
         total = int(db.scalar(select(func.count(TelemetryMessage.id)).where(*filters)) or 0)
 
@@ -93,6 +96,16 @@ class TelemetryRepository:
         db.flush()
         db.refresh(message)
         return message
+
+    @staticmethod
+    def lock_message(db: Session, message: TelemetryMessage) -> None:
+        """
+        Lock the message row until the end of the transaction and reload its state.
+
+        Parallel requests for one message otherwise compute the same attempt number
+        and one of them fails on the unique constraint. SQLite ignores FOR UPDATE.
+        """
+        db.refresh(message, with_for_update=True)
 
     @staticmethod
     def get_next_attempt_number(db: Session, message_id: UUID) -> int:

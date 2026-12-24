@@ -286,3 +286,43 @@ def test_ingestion_racing_with_session_completion(
         assert persisted_messages == 1
     else:
         assert persisted_messages == 0
+
+
+def test_parallel_duplicates_and_acknowledgements_do_not_conflict(
+    postgres_session_factory,
+):
+    """Ten simultaneous copies create one record, ten simultaneous ACKs one acknowledgement."""
+
+    session_factory = postgres_session_factory
+
+    _, session_id, device_uid = create_device_and_session(session_factory)
+
+    workers = 10
+    payload = make_payload(session_id, f"same-{device_uid}", device_uid)
+    barrier = Barrier(workers)
+
+    def ingest(_: int) -> tuple[UUID, bool]:
+        with session_factory() as db:
+            barrier.wait(timeout=15)
+            message, is_duplicate = TelemetryService.ingest_single(db, payload)
+            return message.id, is_duplicate
+
+    def acknowledge(message_id: UUID) -> bool:
+        with session_factory() as db:
+            barrier.wait(timeout=15)
+            return TelemetryService.acknowledge_message(db, message_id).already_acknowledged
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        stored = list(executor.map(ingest, range(workers)))
+        message_id = stored[0][0]
+        acknowledged = list(executor.map(acknowledge, [message_id] * workers))
+
+    assert {item[0] for item in stored} == {message_id}
+    assert [item[1] for item in stored].count(False) == 1
+    assert acknowledged.count(False) == 1
+
+    with session_factory() as db:
+        attempts, total = TelemetryService.list_attempts(db, message_id)
+
+    assert total == workers + 1
+    assert sorted(a.attempt_number for a in attempts) == list(range(1, workers + 2))

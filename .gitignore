@@ -14,3 +14,14 @@ htmlcov/
 dist/
 build/
 *.egg-info/
+
+# Database backups contain password hashes: never commit them
+backups/
+
+# Environment files of isolated test stacks
+*.env
+!.env.example
+
+# Pairing QR codes contain the secret BLE key of a device
+device-pairing*.svg
+device-pairing*.png

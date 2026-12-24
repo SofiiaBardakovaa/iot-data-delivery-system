@@ -181,6 +181,7 @@ class TelemetryService:
                 f"message_uid '{existing.message_uid}' is already associated with another device."
             )
 
+        TelemetryRepository.lock_message(db, existing)
         next_attempt = TelemetryRepository.get_next_attempt_number(
             db,
             existing.id,
@@ -490,6 +491,7 @@ class TelemetryService:
         collected_to: datetime | None = None,
         received_from: datetime | None = None,
         received_to: datetime | None = None,
+        message_uid: str | None = None,
         limit: int = 50,
         offset: int = 0,
         sort_by: str = "collected_at",
@@ -517,6 +519,7 @@ class TelemetryService:
             collected_to=collected_to,
             received_from=received_from,
             received_to=received_to,
+            message_uid=message_uid,
             limit=limit,
             offset=offset,
             sort_by=sort_by,
@@ -536,6 +539,7 @@ class TelemetryService:
                 f"Telemetry message '{message_id}' was not found."
             )
 
+        TelemetryRepository.lock_message(db, msg)
         if msg.delivery_status == DeliveryStatus.ACKNOWLEDGED.value:
             return TelemetryAckResponse(
                 message="Telemetry message was already acknowledged.",

@@ -1,8 +1,12 @@
 """Application settings loaded from environment variables."""
 
 from functools import lru_cache
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+DEV_JWT_SECRET = "dev-only-insecure-secret-key-change-in-prod-32bytes"
+_PLACEHOLDER_SECRET_PREFIXES = ("dev-only", "replace-with", "changeme")
 
 
 class Settings(BaseSettings):
@@ -21,6 +25,8 @@ class Settings(BaseSettings):
     app_version: str = Field(default="1.0.0", alias="APP_VERSION")
     app_env: str = Field(default="development", alias="APP_ENV")
     debug: bool = Field(default=False, alias="DEBUG")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL", pattern="^(DEBUG|INFO|WARNING|ERROR)$")
+    log_json: bool = Field(default=False, alias="LOG_JSON")
     api_v1_prefix: str = Field(default="/api/v1", alias="API_V1_PREFIX")
 
     database_url: str = Field(
@@ -41,7 +47,7 @@ class Settings(BaseSettings):
     )
 
     jwt_secret_key: str = Field(
-        default="dev-only-insecure-secret-key-change-in-prod-32bytes",
+        default=DEV_JWT_SECRET,
         alias="JWT_SECRET_KEY",
         min_length=16,
     )
@@ -61,6 +67,24 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=45.0, alias="LLM_TIMEOUT_SECONDS", ge=1.0, le=180.0)
     llm_max_events: int = Field(default=150, alias="LLM_MAX_EVENTS", ge=10, le=1000)
     llm_max_attempts: int = Field(default=200, alias="LLM_MAX_ATTEMPTS", ge=10, le=2000)
+
+    @property
+    def is_production(self) -> bool:
+        """Return True for the containerized deployment profile."""
+        return self.app_env.strip().lower() == "production"
+
+    @model_validator(mode="after")
+    def refuse_insecure_production_secret(self) -> "Settings":
+        """Fail fast instead of signing production tokens with a publicly known key."""
+        secret = self.jwt_secret_key
+        if self.is_production and (
+            len(secret) < 32 or secret.lower().startswith(_PLACEHOLDER_SECRET_PREFIXES)
+        ):
+            raise ValueError(
+                "JWT_SECRET_KEY must be a unique random value of at least 32 characters when "
+                "APP_ENV=production. Run: python scripts/init_env.py"
+            )
+        return self
 
 
 @lru_cache

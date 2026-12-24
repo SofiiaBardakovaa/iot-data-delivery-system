@@ -279,6 +279,7 @@ def list_telemetry(
     collected_to: datetime | None = Query(default=None),
     received_from: datetime | None = Query(default=None),
     received_to: datetime | None = Query(default=None),
+    message_uid: str | None = Query(default=None, max_length=128, description="Substring of message_uid."),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     sort_by: Literal[
@@ -306,6 +307,7 @@ def list_telemetry(
         collected_to=collected_to,
         received_from=received_from,
         received_to=received_to,
+        message_uid=message_uid,
         limit=limit,
         offset=offset,
         sort_by=sort_by,

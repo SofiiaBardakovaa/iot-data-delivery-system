@@ -4,7 +4,7 @@
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -14,13 +14,15 @@ from app.core.security import require_roles
 from app.models.sync_session import SynchronizationSession
 from app.models.user import User
 from app.repositories.device_repo import DeviceRepository
-from app.schemas.common import ErrorResponse
+from app.schemas.common import ErrorResponse, PaginatedResponse
+from app.schemas.monitoring import SyncSessionListItem
 from app.schemas.sync import (
     SyncSessionCompleteRequest,
     SyncSessionCreate,
     SyncSessionRead,
 )
 from app.schemas.telemetry import TelemetryBatchCreate, TelemetryBatchResponse
+from app.services.monitoring_service import MonitoringService
 from app.services.sync_service import SyncService
 from app.services.telemetry_service import TelemetryService
 
@@ -165,6 +167,35 @@ def create_sync_session(
 
     session_obj = SyncService.create_session(db, payload)
     return SyncSessionRead.model_validate(session_obj)
+
+
+@router.get(
+    "/sessions",
+    response_model=PaginatedResponse[SyncSessionListItem],
+    summary="List synchronization sessions",
+)
+def list_sync_sessions(
+    device_id: UUID | None = Query(default=None),
+    status_filter: SyncSessionStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(sync_read_access),
+) -> PaginatedResponse[SyncSessionListItem]:
+    """Return the newest sessions; a DEVICE account sees only the sessions of its own device."""
+    if user.role == UserRole.DEVICE.value:
+        if user.device_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Device account is not bound to any registered IoT device.",
+            )
+        _ensure_device_ownership(user, device_id or user.device_id)
+        device_id = user.device_id
+
+    items, total = MonitoringService.list_sync_sessions(
+        db, device_id=device_id, status=status_filter, limit=limit, offset=offset
+    )
+    return PaginatedResponse(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get(

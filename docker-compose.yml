@@ -1,3 +1,5 @@
+# Three services on one private network. Values come from .env (see .env.example);
+# create it with:  python scripts/init_env.py
 services:
     db:
         image: postgres:16-alpine
@@ -5,20 +7,21 @@ services:
         environment:
             POSTGRES_DB: ${POSTGRES_DB:-iot_delivery_db}
             POSTGRES_USER: ${POSTGRES_USER:-iot_user}
-            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-iot_password}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (python scripts/init_env.py)}
         ports:
-            - "${POSTGRES_PORT:-5432}:5432"
+            # Host-only access for tools and local development; never exposed to the LAN.
+            - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
         volumes:
             - postgres_data:/var/lib/postgresql/data
+        networks: [iot-net]
         healthcheck:
-            test:
-                [
-                    "CMD-SHELL",
-                    "pg_isready -U ${POSTGRES_USER:-iot_user} -d ${POSTGRES_DB:-iot_delivery_db}",
-                ]
+            test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
             interval: 5s
             timeout: 5s
             retries: 10
+        logging: &logging
+            driver: json-file
+            options: { max-size: "10m", max-file: "3" }
 
     api:
         build:
@@ -29,10 +32,17 @@ services:
             db:
                 condition: service_healthy
         environment:
-            APP_ENV: ${APP_ENV:-production}
-            DEBUG: ${DEBUG:-false}
-            DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-iot_user}:${POSTGRES_PASSWORD:-iot_password}@db:5432/${POSTGRES_DB:-iot_delivery_db}
+            APP_ENV: production
+            DEBUG: "false"
+            LOG_JSON: "true"
+            LOG_LEVEL: ${LOG_LEVEL:-INFO}
+            DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-iot_user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-iot_delivery_db}
             API_V1_PREFIX: /api/v1
+            JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env (python scripts/init_env.py)}
+            JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+            # The Web client is same-origin (nginx proxies /api), so CORS is only
+            # needed for the Vite development server.
+            CORS_ORIGINS: ${API_CORS_ORIGINS:-["http://localhost:5173"]}
             LLM_PROVIDER_URL: ${LLM_PROVIDER_URL:-}
             LLM_MODEL_NAME: ${LLM_MODEL_NAME:-}
             LLM_API_KEY: ${LLM_API_KEY:-}
@@ -40,7 +50,30 @@ services:
             LLM_MAX_EVENTS: ${LLM_MAX_EVENTS:-150}
             LLM_MAX_ATTEMPTS: ${LLM_MAX_ATTEMPTS:-200}
         ports:
-            - "8000:8000"
+            # All interfaces: the ESP32 and the phone reach the API over the LAN.
+            - "${API_PORT:-8000}:8000"
+        extra_hosts:
+            # Lets the container reach a local LLM (e.g. Ollama) running on the host.
+            - "host.docker.internal:host-gateway"
+        networks: [iot-net]
+        stop_grace_period: 15s
+        logging: *logging
+
+    web:
+        build:
+            context: ./web
+        restart: unless-stopped
+        depends_on:
+            api:
+                condition: service_healthy
+        ports:
+            - "${WEB_PORT:-3000}:8080"
+        networks: [iot-net]
+        logging: *logging
+
+networks:
+    iot-net:
+        driver: bridge
 
 volumes:
     postgres_data:
