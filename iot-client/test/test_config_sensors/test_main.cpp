@@ -5,6 +5,8 @@
 #include <string>
 
 #include "device_config.h"
+#include "serial_command.h"
+#include "telemetry_record.h"
 #include "sensor_validation.h"
 #include "switch_logic.h"
 
@@ -77,6 +79,99 @@ void test_secrets_are_masked_for_display() {
     TEST_ASSERT_EQUAL_STRING("LabNet", getConfigField(c, "wifi_ssid", true).c_str());
 }
 
+static bool contains(const std::string& text, const char* part) {
+    return text.find(part) != std::string::npos;
+}
+
+void test_echo_masks_passwords() {
+    TEST_ASSERT_EQUAL_STRING("config set wifi_pass ********",
+                             redactCommandForEcho("config set wifi_pass MyHomeWifi1").c_str());
+    TEST_ASSERT_EQUAL_STRING("config set device_pass ********",
+                             redactCommandForEcho("config set device_pass Pa55 with spaces").c_str());
+    // Every spacing variant accepted by the parser.
+    for (const char* line : {"config  set   wifi_pass   Hidden123", "configset wifi_pass Hidden123",
+                             "config\tset wifi_pass Hidden123"}) {
+        TEST_ASSERT_EQUAL_STRING("config set wifi_pass ********", redactCommandForEcho(line).c_str());
+    }
+    // An open network: there is nothing to hide.
+    TEST_ASSERT_EQUAL_STRING("config set wifi_pass", redactCommandForEcho("config set wifi_pass").c_str());
+}
+
+void test_echo_keeps_non_sensitive_values() {
+    for (const auto& key : configKeys()) {
+        if (isSecretKey(key)) continue;
+        const std::string line = "config set " + key + " Value 42";
+        TEST_ASSERT_EQUAL_STRING(line.c_str(), redactCommandForEcho(line).c_str());
+    }
+    for (const char* line : {"help", "?", "status", "sensors", "queue", "sync", "config show", "config validate",
+                             "config save", "config discard", "config reset", "diag switch on", "diag switch off",
+                             "sim sensor temp", "ble", "ble pairing", "reboot"}) {
+        TEST_ASSERT_EQUAL_STRING(line, redactCommandForEcho(line).c_str());
+    }
+}
+
+void test_mistyped_password_commands_do_not_leak() {
+    for (const char* line : {"config set wifi_pas Hidden123", "config set WIFI_PASS Hidden123",
+                             "config set wifi_passHidden123", "config set wifi_pass=Hidden123",
+                             "config set device_pass\tHidden123", "confg set wifi_pass Hidden123",
+                             "config wifi_pass Hidden123", "Hidden123"}) {
+        TEST_ASSERT_FALSE_MESSAGE(contains(redactCommandForEcho(line), "Hidden123"), line);
+        std::string key;
+        std::string value;
+        std::string error;
+        DeviceConfig c = validConfig();
+        const std::string args = std::string(line).rfind("config ", 0) == 0 ? std::string(line).substr(7) : "";
+        if (parseConfigSet(args, key, value)) {
+            TEST_ASSERT_FALSE_MESSAGE(setConfigField(c, key, value, error), line);
+            TEST_ASSERT_FALSE_MESSAGE(contains(error, "Hidden123"), line);
+        }
+    }
+}
+
+void test_masking_does_not_change_the_stored_password() {
+    DeviceConfig c = validConfig();
+    std::string key;
+    std::string value;
+    std::string error;
+    TEST_ASSERT_TRUE(parseConfigSet("set wifi_pass  My home  Wifi1 ", key, value));
+    TEST_ASSERT_TRUE(setConfigField(c, key, value, error));
+    TEST_ASSERT_EQUAL_STRING("My home  Wifi1", c.wifiPassword.c_str());
+    TEST_ASSERT_TRUE(parseConfigSet("set device_pass N3w-Secret!", key, value));
+    TEST_ASSERT_TRUE(setConfigField(c, key, value, error));
+    TEST_ASSERT_EQUAL_STRING("N3w-Secret!", getConfigField(c, "device_pass", false).c_str());  // written to NVS
+    TEST_ASSERT_TRUE(contains(buildLoginPayload(c.deviceUsername, c.devicePassword), "N3w-Secret!"));
+    TEST_ASSERT_FALSE(parseConfigSet("show", key, value));
+}
+
+void test_validation_errors_do_not_contain_passwords() {
+    DeviceConfig c = validConfig();
+    c.wifiPassword = "short77";
+    c.devicePassword = std::string(129, 'Q');
+    const auto errors = validateConfig(c);
+    TEST_ASSERT_EQUAL_UINT32(2, errors.size());
+    for (const auto& e : errors) {
+        TEST_ASSERT_FALSE(contains(e, "short77"));
+        TEST_ASSERT_FALSE(contains(e, "QQQ"));
+    }
+}
+
+void test_server_replies_are_redacted() {
+    DeviceConfig c = validConfig();
+    c.devicePassword = "a\"b\\c-Secret";
+    const std::string payload = buildLoginPayload(c.deviceUsername, c.devicePassword);
+    const std::string safe = redactSecrets("502 for " + payload + " and " + c.wifiPassword, c);
+    TEST_ASSERT_FALSE(contains(safe, "Secret"));
+    TEST_ASSERT_FALSE(contains(safe, "password123"));
+    TEST_ASSERT_TRUE(contains(safe, "esp32-node-01"));
+    TEST_ASSERT_EQUAL_STRING("Invalid username or password.",
+                             redactSecrets("Invalid username or password.", c).c_str());
+    c.devicePassword = "";
+    c.wifiPassword = "";
+    TEST_ASSERT_EQUAL_STRING("unchanged", redactSecrets("unchanged", c).c_str());
+    c.devicePassword = "*";  // must terminate
+    TEST_ASSERT_EQUAL_STRING("x********", redactSecrets("x*", c).c_str());
+}
+
 // ---- Sensor validation (scenario 6) ----------------------------------------
 
 void test_sensor_values_are_validated() {
@@ -137,6 +232,12 @@ int main(int, char**) {
     RUN_TEST(test_set_and_get_fields_roundtrip_like_nvs);
     RUN_TEST(test_invalid_field_input_is_refused);
     RUN_TEST(test_secrets_are_masked_for_display);
+    RUN_TEST(test_echo_masks_passwords);
+    RUN_TEST(test_echo_keeps_non_sensitive_values);
+    RUN_TEST(test_mistyped_password_commands_do_not_leak);
+    RUN_TEST(test_masking_does_not_change_the_stored_password);
+    RUN_TEST(test_validation_errors_do_not_contain_passwords);
+    RUN_TEST(test_server_replies_are_redacted);
     RUN_TEST(test_sensor_values_are_validated);
     RUN_TEST(test_rounding_for_json);
     RUN_TEST(test_switch_initial_state_is_taken_immediately);

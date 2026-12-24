@@ -45,7 +45,9 @@ bool isValidMessageUid(const std::string& uid);
 
 // ---- Backend request bodies -------------------------------------------------
 // Body for POST /api/v1/telemetry (TelemetryCreate). Requires collectedAtEpoch != 0.
-std::string buildTelemetryPayload(const TelemetryRecord& record, const std::string& deviceUid);
+// `source` is "esp32_direct" for Wi-Fi delivery or "android_sync" for the BLE Data Mule.
+std::string buildTelemetryPayload(const TelemetryRecord& record, const std::string& deviceUid,
+                                  const char* source = "esp32_direct");
 // Body for POST /api/v1/auth/login (LoginRequest).
 std::string buildLoginPayload(const std::string& username, const std::string& password);
 // Body for POST /api/v1/telemetry/{id}/ack (TelemetryAckRequest).

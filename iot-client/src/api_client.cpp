@@ -72,15 +72,20 @@ HttpResult ApiClient::postJson(const std::string& path, const std::string& body,
 
 HttpResult ApiClient::login() {
     token_.clear();
-    const HttpResult result =
+    HttpResult result =
         postJson("/auth/login", iot::buildLoginPayload(config_->deviceUsername, config_->devicePassword), false);
     if (result.code != 200) {
+        // The caller prints this text. A server or proxy may quote the request, so the password is
+        // removed before the message is extracted (raw text) and after it (decoded JSON).
+        const std::string message = iot::parseErrorMessage(iot::redactSecrets(result.body.c_str(), *config_));
+        result.body = iot::redactSecrets(message, *config_).c_str();
         return result;
     }
     iot::LoginResponse login;
     if (!iot::parseLoginResponse(result.body.c_str(), login)) {
         HttpResult bad = result;
-        bad.code = -102;  // unexpected login response format
+        bad.code = -102;
+        bad.body = "unexpected login response format";  // the original body may contain a token
         return bad;
     }
     if (login.role != "device") {

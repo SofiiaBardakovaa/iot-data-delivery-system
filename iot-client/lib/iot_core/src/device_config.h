@@ -50,6 +50,16 @@ const std::vector<std::string>& configKeys();
 // (retry_base_ms / retry_max_ms) can be edited one after another.
 bool setConfigField(DeviceConfig& cfg, const std::string& key, const std::string& value, std::string& error);
 
+// Fixed-length replacement, so that the length of a secret is not revealed either.
+constexpr const char* kSecretMask = "********";
+
+// True for keys whose value must never be printed (wifi_pass, device_pass).
+bool isSecretKey(const std::string& key);
+
+// Replaces the configured passwords in `text` (also in their JSON-escaped form) with the mask.
+// Used for server replies that are printed as error messages.
+std::string redactSecrets(const std::string& text, const DeviceConfig& cfg);
+
 // Returns the textual value of a field; secrets are masked when maskSecrets is true.
 std::string getConfigField(const DeviceConfig& cfg, const std::string& key, bool maskSecrets);
 

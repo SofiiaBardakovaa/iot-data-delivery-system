@@ -78,14 +78,14 @@ bool isValidMessageUid(const std::string& uid) {
     return isValidIdentifier(uid, 3, 128, "._:-");
 }
 
-std::string buildTelemetryPayload(const TelemetryRecord& r, const std::string& deviceUid) {
+std::string buildTelemetryPayload(const TelemetryRecord& r, const std::string& deviceUid, const char* source) {
     JsonDocument doc;
     doc["message_uid"] = r.messageUid;
     doc["device_uid"] = deviceUid;
     doc["temperature"] = roundTo(r.temperature, 2);
     doc["light_level"] = roundTo(r.lightLevel, 2);
     doc["priority"] = r.priority;
-    doc["source"] = "esp32_direct";
+    doc["source"] = source;
     doc["collected_at"] = formatIso8601Utc(r.collectedAtEpoch);
 
     // Optional delivery metadata understood by the backend (TelemetryCreate):

@@ -50,6 +50,10 @@ public:
     // are moved to the quarantine directory and skipped.
     bool peekOldest(TelemetryRecord& out, uint32_t& key);
 
+    // Read-only access for the BLE Data Mule: keys oldest first, and one record by key.
+    const std::vector<uint32_t>& pendingKeys() const { return pending_; }
+    bool readRecord(uint32_t key, TelemetryRecord& out);
+
     // Rewrites a pending record (e.g. updated attempt counters).
     bool update(uint32_t key, const TelemetryRecord& record);
 

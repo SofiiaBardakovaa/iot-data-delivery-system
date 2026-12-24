@@ -46,7 +46,25 @@ bool parseBool(const std::string& value, bool& out) {
 }
 
 std::string mask(const std::string& secret) {
-    return secret.empty() ? std::string("<empty>") : std::string("********");
+    return secret.empty() ? std::string("<empty>") : std::string(kSecretMask);
+}
+
+std::string jsonEscape(const std::string& value) {
+    std::string out;
+    for (char c : value) {
+        if (c == '"' || c == '\\') out.push_back('\\');
+        out.push_back(c);
+    }
+    return out;
+}
+
+void replaceAll(std::string& text, const std::string& what) {
+    if (what.empty()) return;
+    size_t pos = 0;
+    while ((pos = text.find(what, pos)) != std::string::npos) {
+        text.replace(pos, what.size(), kSecretMask);
+        pos += std::strlen(kSecretMask);
+    }
 }
 
 }  // namespace
@@ -182,8 +200,23 @@ bool setConfigField(DeviceConfig& cfg, const std::string& key, const std::string
         return false;
     }
 
-    error = "unknown key '" + key + "'";
+    // The key is not repeated: a missing space (`wifi_passMySecret`) would print the password.
+    error = "unknown key (see `config show`)";
     return false;
+}
+
+bool isSecretKey(const std::string& key) {
+    return key == "wifi_pass" || key == "device_pass";
+}
+
+std::string redactSecrets(const std::string& text, const DeviceConfig& cfg) {
+    std::string out = text;
+    for (const std::string& secret : {cfg.devicePassword, cfg.wifiPassword}) {
+        const std::string escaped = jsonEscape(secret);
+        replaceAll(out, escaped);
+        if (escaped != secret) replaceAll(out, secret);
+    }
+    return out;
 }
 
 std::string getConfigField(const DeviceConfig& cfg, const std::string& key, bool maskSecrets) {

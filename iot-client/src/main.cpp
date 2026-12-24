@@ -1,5 +1,5 @@
 // ESP32 IoT client - Laboratory work No. 4
-// "Програмна система контролю доставки IoT-даних"
+// "IoT Data Delivery Control System"
 //
 // Main cycle (see docs/lab4/diagrams/activity.mmd):
 //   switch -> Wi-Fi state -> measure -> validate -> store in LittleFS -> deliver queue -> console
@@ -18,6 +18,9 @@
 #include "serial_console.h"
 #include "storage_manager.h"
 #include "telemetry_record.h"
+#ifdef IOT_ENABLE_BLE_MULE
+#include "ble_mule_service.h"
+#endif
 
 namespace {
 
@@ -29,6 +32,9 @@ NetworkManager networkManager;
 ApiClient apiClient;
 DeliveryManager deliveryManager(configManager, networkManager, storageManager, apiClient, deviceManager);
 MeasurementStats measurementStats;
+#ifdef IOT_ENABLE_BLE_MULE
+BleMuleService bleMule(configManager, networkManager, storageManager);
+#endif
 SerialConsole console(configManager, deviceManager, sensorManager, storageManager, networkManager, deliveryManager,
                       apiClient, measurementStats);
 
@@ -112,6 +118,10 @@ void setup() {
     sensorManager.begin();
     apiClient.begin(&configManager.get(), SECRET_BACKEND_ROOT_CA);
     networkManager.begin(&configManager.get());
+#ifdef IOT_ENABLE_BLE_MULE
+    bleMule.begin();
+    console.setBleMule(&bleMule);
+#endif
 
     console.printHelp();
     // First measurement after the DHT22 warm-up time (2 s).
@@ -137,6 +147,9 @@ void loop() {
     if (configValid) {
         deliveryManager.loop();
     }
+#ifdef IOT_ENABLE_BLE_MULE
+    bleMule.loop();
+#endif
 
     console.loop();
 

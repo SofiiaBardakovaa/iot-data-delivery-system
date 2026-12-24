@@ -2,6 +2,10 @@
 
 #include "config.h"
 #include "iso_time.h"
+#include "serial_command.h"
+#ifdef IOT_ENABLE_BLE_MULE
+#include "ble_mule_service.h"
+#endif
 
 void SerialConsole::loop() {
     while (Serial.available() > 0) {
@@ -39,6 +43,10 @@ void SerialConsole::printHelp() {
     Serial.println(F("  config reset                 restore factory defaults (secrets.h) and reboot"));
     Serial.println(F("  diag switch on|off           stream raw GPIO4 level every 250 ms"));
     Serial.println(F("  sim sensor none|temp|light|both   simulate sensor failure (test scenario 6)"));
+#ifdef IOT_ENABLE_BLE_MULE
+    Serial.println(F("  ble                          BLE Data Mule status"));
+    Serial.println(F("  ble pairing                  show the pairing text for the QR label (secret!)"));
+#endif
     Serial.println(F("  reboot                       restart ESP32 (queue is kept on LittleFS)"));
 }
 
@@ -129,17 +137,13 @@ void SerialConsole::handleConfig(const String& args) {
         config_.resetToDefaults();
         device_.reboot("configuration reset to factory defaults");
     }
-    if (args.startsWith("set ")) {
-        String rest = args.substring(4);
-        rest.trim();
-        const int space = rest.indexOf(' ');
-        const String key = space < 0 ? rest : rest.substring(0, space);
-        String value = space < 0 ? String("") : rest.substring(space + 1);
-        value.trim();
+    std::string key;
+    std::string value;
+    if (iot::parseConfigSet(args.c_str(), key, value)) {
         std::string error;
-        if (iot::setConfigField(config_.edit(), key.c_str(), value.c_str(), error)) {
+        if (iot::setConfigField(config_.edit(), key, value, error)) {
             Serial.printf("[CONFIG] %s = %s (not saved yet, use `config save`)\n", key.c_str(),
-                          iot::getConfigField(config_.get(), key.c_str(), true).c_str());
+                          iot::getConfigField(config_.get(), key, true).c_str());
         } else {
             Serial.printf("[CONFIG] error: %s\n", error.c_str());
         }
@@ -149,7 +153,7 @@ void SerialConsole::handleConfig(const String& args) {
 }
 
 void SerialConsole::execute(String line) {
-    Serial.printf("> %s\n", line.c_str());
+    Serial.printf("> %s\n", iot::redactCommandForEcho(line.c_str()).c_str());
     if (line == "help" || line == "?") {
         printHelp();
     } else if (line == "status") {
@@ -179,6 +183,12 @@ void SerialConsole::execute(String line) {
         else if (mode == "both") fault = SensorFault::Both;
         sensors_.setSimulatedFault(fault);
         Serial.printf("[SIM] simulated sensor fault: %s\n", mode.c_str());
+#ifdef IOT_ENABLE_BLE_MULE
+    } else if (line == "ble" && ble_ != nullptr) {
+        ble_->printStatus(Serial);
+    } else if (line == "ble pairing" && ble_ != nullptr) {
+        ble_->printPairing(Serial);
+#endif
     } else if (line == "reboot") {
         device_.reboot("requested from serial console");
     } else {

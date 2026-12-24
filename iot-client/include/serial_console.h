@@ -10,6 +10,8 @@
 #include "sensor_manager.h"
 #include "storage_manager.h"
 
+class BleMuleService;
+
 class SerialConsole {
 public:
     SerialConsole(ConfigManager& config, DeviceManager& device, SensorManager& sensors, StorageManager& storage,
@@ -18,6 +20,8 @@ public:
           delivery_(delivery), api_(api), measurement_(measurement) {}
 
     void loop();
+    // Only the esp32dev_ble build provides a service; otherwise the `ble` command is unavailable.
+    void setBleMule(BleMuleService* service) { ble_ = service; }
     void printStatus();
     void printHelp();
 
@@ -35,5 +39,6 @@ private:
     DeliveryManager& delivery_;
     ApiClient& api_;
     MeasurementStats& measurement_;
+    BleMuleService* ble_ = nullptr;
     String buffer_;
 };

@@ -152,6 +152,13 @@ bool MessageQueue::peekOldest(TelemetryRecord& out, uint32_t& key) {
     return false;
 }
 
+bool MessageQueue::readRecord(uint32_t key, TelemetryRecord& out) {
+    std::string content;
+    std::string error;
+    return std::find(pending_.begin(), pending_.end(), key) != pending_.end() &&
+           store_.read(pendingPath(key), content) && decodeRecord(content, out, error);
+}
+
 bool MessageQueue::update(uint32_t key, const TelemetryRecord& record) {
     if (std::find(pending_.begin(), pending_.end(), key) == pending_.end()) {
         return false;
