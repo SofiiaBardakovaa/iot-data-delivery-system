@@ -1,0 +1,8 @@
+*
+!iot-client/lib/iot_core/src
+!iot-client/sim
+!android/core
+!android/gradle
+!android/*.kts
+!android/gradle.properties
+**/build
